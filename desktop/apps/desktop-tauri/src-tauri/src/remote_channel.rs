@@ -417,6 +417,13 @@ impl RemoteChannel {
             .arg(&settings.session_host)
             .arg("--tool-policy")
             .arg(&settings.tool_policy)
+            // The child's lifetime is this app's lifetime. Killing it on a clean
+            // exit is handled below, but a crash, a force-quit or an update never
+            // reaches that code — and a channel left behind keeps polling the
+            // same account, so the next start gets every WeChat message twice
+            // (and the orphan answers half of them with a dead-endpoint error).
+            .arg("--parent-pid")
+            .arg(std::process::id().to_string())
             .current_dir(working_dir(&settings))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

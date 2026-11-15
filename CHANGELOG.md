@@ -117,6 +117,29 @@ interactive REPL/TUI.
 - Dropped test files orphaned by the Electron → Tauri migration.
 
 ### Fixed
+- **A `pigo im serve` that outlived its desktop app doubled every reply and then
+  failed**: the channel was started by the app, the app was restarted (or
+  crashed), and the child kept running — still polling the WeChat account, and
+  still dialling the loopback port the app had published in the *previous*
+  launch. Two symptoms, one cause: every message was delivered to both the old
+  and the new process, so the chat showed two "收到，正在处理…" bubbles, and the
+  survivor of the dead app answered its half with
+  `desktop control agent/prompt: … connectex`. Three changes:
+  - the control client re-reads `control.json` when a call fails with a **dial**
+    error and retries once against the new port/token, so a channel that
+    survives an app restart heals itself instead of failing forever; only
+    requests that provably never left the machine are retried, so a prompt is
+    never submitted twice. When the app is really gone the reply now says so in
+    plain words ("请在桌面端设置页点一次「停止通道」再「启动通道」") instead of
+    naming a TCP port;
+  - `pigo im serve` takes an exclusive OS lease
+    (`$PIGO_HOME/im/serve-<channel>.lock`; share-mode on Windows, `flock`
+    elsewhere) and refuses to start while another channel holds it, naming the
+    pid and its start time — the kernel drops the claim on process death, so a
+    crashed holder never leaves a stale lock;
+  - the desktop app passes `--parent-pid <its own pid>` and the child exits
+    within ~2s of the app disappearing, which is the part the app's own
+    kill-on-exit cannot cover (crash, force-quit, update).
 - Desktop: model switching after adding a model in settings.
 - Desktop: an answer streamed after a tool call disappeared on reload and the
   turn was reported as unfinished. OpenAI-compatible gateways begin a response

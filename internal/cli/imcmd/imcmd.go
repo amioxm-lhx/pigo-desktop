@@ -88,6 +88,9 @@ Serve flags:
   --no-tools              disable the built-in file/shell tools
   --session-host HOST     cli (default) | desktop: run sessions here, or drive
                           the ones in a running pigo desktop app
+  --parent-pid N          exit when process N disappears; the desktop app passes
+                          its own pid so a crash cannot leave an orphan polling
+                          the same account (two pollers answer every message twice)
 
 Login flags:
   --channel wechat        channel to pair
@@ -160,6 +163,7 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	allowGroups := fs.Bool("allow-groups", false, "also accept group chats")
 	noTools := fs.Bool("no-tools", false, "disable the built-in file/shell tools")
 	sessionHost := fs.String("session-host", "", "cli | desktop: where the sessions this channel drives actually live")
+	parentPID := fs.Int("parent-pid", 0, "exit when this process disappears (the desktop app passes its own pid)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -190,6 +194,19 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	logf := func(format string, a ...any) {
 		fmt.Fprintf(errOut, "[im] "+format+"\n", a...)
 	}
+
+	// One poller per account, enforced by the OS. A leftover channel from a
+	// previous run shares the token but keeps its own cursor, so the platform
+	// delivers the same message to both and every reply arrives twice — which is
+	// how a two-day-old orphaned process ends up answering half a conversation.
+	// Taken before the adapter is built so nothing has polled yet.
+	lock, err := acquireServeLock(set.channel)
+	if err != nil {
+		fmt.Fprintf(errOut, "pigo im: %v\n", err)
+		return 2
+	}
+	defer lock.Release()
+	logf("serve lock held at %s", lock.Path())
 
 	// Where the sessions live is a carrier choice, not a channel concern:
 	// either this process runs them, or a running desktop app does. Everything
@@ -263,7 +280,18 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 
-	if err := router.Start(sigCtx); err != nil && !errors.Is(err, context.Canceled) {
+	// A channel the desktop started stops with the desktop. Killing the child on
+	// a clean exit is the app's job; this covers the ways it does not get to run
+	// (crash, force-quit, update), which is how orphans accumulate.
+	runCtx := sigCtx
+	if *parentPID > 0 {
+		watched, cancelParent := watchParent(sigCtx, *parentPID, logf)
+		defer cancelParent()
+		runCtx = watched
+		logf("supervised by pid %d", *parentPID)
+	}
+
+	if err := router.Start(runCtx); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintf(errOut, "pigo im: %v\n", err)
 		router.Close()
 		router.Wait()
