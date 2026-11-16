@@ -74,13 +74,6 @@ pub struct AppState {
     /// that must never reach the renderer.
     pub session_import_cache: std::sync::Mutex<std::collections::HashMap<String, Value>>,
     pub model_import_cache: std::sync::Mutex<std::collections::HashMap<String, Value>>,
-    /// Resident staff driver (spec 03-runtime/20 §12): the timer, the in-flight
-    /// ledger, and the per-turn watchers the scheduler loop runs against
-    /// host-core's claims.
-    pub staff: Arc<crate::staff_driver::Resident>,
-    /// Resident reply watch (spec 03-runtime/20 §15): the return leg that reads
-    /// published pieces back on a timer and on the owner's request.
-    pub watch: Arc<crate::staff_watch::Watch>,
     /// 选股神器: the hithink-finance engine, its caches and the watchlist.
     pub stocks: Arc<crate::stocks::StocksEngine>,
     /// Remote-control channel (Feishu): its settings and the `pigo im serve`

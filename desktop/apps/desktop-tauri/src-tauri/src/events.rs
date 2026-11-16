@@ -93,9 +93,6 @@ async fn handle_agent_event(app: &tauri::AppHandle, state: &Arc<AppState>, envel
         .and_then(|v| v.as_str())
         .map(|event| matches!(event, "agent_end" | "error"))
         .unwrap_or(false);
-    if !terminal {
-        state.staff.notify_turn(&envelope);
-    }
 
     let session_id = envelope.get("sessionId").and_then(|v| v.as_str());
     let turn_id = envelope.get("turnId").and_then(|v| v.as_str());
@@ -287,7 +284,6 @@ async fn handle_agent_event(app: &tauri::AppHandle, state: &Arc<AppState>, envel
                 log::warn!("session.endTurn(error) failed: {e}");
             }
             crate::collaboration::settle_async(app, state, turn_id);
-            state.staff.notify_turn(&envelope);
             let app = app.clone();
             let state = state.clone();
             let session_id = session_id.to_string();
@@ -328,7 +324,6 @@ async fn handle_agent_event(app: &tauri::AppHandle, state: &Arc<AppState>, envel
                     )
                     .await;
             }
-            state.staff.notify_turn(&envelope);
             let app = app.clone();
             let state = state.clone();
             let session_id = session_id.to_string();

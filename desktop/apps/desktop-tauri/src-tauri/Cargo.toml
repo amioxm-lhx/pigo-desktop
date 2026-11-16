@@ -1,6 +1,6 @@
 [package]
 name = "pigo-desktop"
-version = "0.14.9"
+version = "0.15.0"
 description = "pigo-desktop Tauri shell"
 edition.workspace = true
 license.workspace = true

@@ -20,7 +20,7 @@ import { api } from "../lib/api";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
-import { StaffNavEntry } from "../features/staff/StaffNavEntry";
+import { StockNavEntry } from "../features/stocks/StockNavEntry";
 import {
   getGlobalPinnedSessions,
   groupSidebarSessionsByTime,
@@ -2132,7 +2132,7 @@ export function Sidebar({
           )}
         </div>
 
-        <StaffNavEntry />
+        <StockNavEntry />
 
         <div className="sidebar-footer no-drag">
           <div className="footer-actions">
