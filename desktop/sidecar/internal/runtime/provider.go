@@ -46,6 +46,9 @@ func buildProvider(cfg protocol.ProviderConfig) (provider.Provider, provider.Mod
 			}
 		}
 	}
+	if cfg.SupportsImages != nil {
+		model.SupportsImages = *cfg.SupportsImages
+	}
 
 	switch style {
 	case "anthropic":

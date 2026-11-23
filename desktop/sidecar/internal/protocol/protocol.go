@@ -347,15 +347,18 @@ type DreamResult struct {
 // ProviderConfig mirrors RuntimeProviderConfig in the desktop sidecar. Electron
 // main resolves the provider row and ships it with every prompt.
 type ProviderConfig struct {
-	ID                      string            `json:"id"`
-	Name                    string            `json:"name"`
-	VendorKey               string            `json:"vendorKey,omitempty"`
-	BaseURL                 string            `json:"baseUrl,omitempty"`
-	ModelID                 string            `json:"modelId"`
-	APIKey                  string            `json:"apiKey"`
-	AuthKind                string            `json:"authKind,omitempty"`
-	APIStyle                string            `json:"apiStyle,omitempty"`
-	SupportsReasoning       bool              `json:"supportsReasoning"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	VendorKey         string `json:"vendorKey,omitempty"`
+	BaseURL           string `json:"baseUrl,omitempty"`
+	ModelID           string `json:"modelId"`
+	APIKey            string `json:"apiKey"`
+	AuthKind          string `json:"authKind,omitempty"`
+	APIStyle          string `json:"apiStyle,omitempty"`
+	SupportsReasoning bool   `json:"supportsReasoning"`
+	// SupportsImages is the effective binding capability. Nil preserves the
+	// published ModelConfig input fallback for older callers.
+	SupportsImages          *bool             `json:"supportsVision,omitempty"`
 	SupportedThinkingLevels []string          `json:"supportedThinkingLevels,omitempty"`
 	ModelConfig             *ModelConfig      `json:"modelConfig,omitempty"`
 	Headers                 map[string]string `json:"headers,omitempty"`
