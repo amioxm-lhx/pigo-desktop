@@ -2259,6 +2259,8 @@ async fn agent_complete(
                 "baseUrl": base_url,
             })
         });
+    let supports_vision =
+        crate::launch::effective_supports_vision(&provider, model_id, &model_config);
     let mut prompt = json!({
         "provider": {
             "id": provider_id,
@@ -2269,6 +2271,7 @@ async fn agent_complete(
             "authKind": auth_kind,
             "apiStyle": crate::launch::effective_api_style(&provider, model_id),
             "supportsReasoning": provider.get("supportsReasoning").cloned().unwrap_or(json!(false)),
+            "supportsVision": supports_vision,
             "supportedThinkingLevels": provider
                 .get("supportedThinkingLevels")
                 .cloned()

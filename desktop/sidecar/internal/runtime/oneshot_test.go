@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,54 @@ func oneShotTestParams() protocol.PromptParams {
 			BaseURL:  "http://example.test",
 			AuthKind: "none",
 		},
+	}
+}
+
+func TestBuildProviderImageCapabilityOverride(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		want    bool
+	}{
+		{
+			name:    "explicit enable wins over published text input",
+			payload: `{"id":"desktop","modelId":"test","baseUrl":"http://example.test","supportsVision":true,"modelConfig":{"input":["text"]}}`,
+			want:    true,
+		},
+		{
+			name:    "explicit disable wins over published image input",
+			payload: `{"id":"desktop","modelId":"test","baseUrl":"http://example.test","supportsVision":false,"modelConfig":{"input":["text","image"]}}`,
+			want:    false,
+		},
+		{
+			name:    "missing override follows published image input",
+			payload: `{"id":"desktop","modelId":"test","baseUrl":"http://example.test","modelConfig":{"input":["text","image"]}}`,
+			want:    true,
+		},
+		{
+			name:    "missing override keeps published text input",
+			payload: `{"id":"desktop","modelId":"test","baseUrl":"http://example.test","modelConfig":{"input":["text"]}}`,
+			want:    false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var cfg protocol.ProviderConfig
+			if err := json.Unmarshal([]byte(tt.payload), &cfg); err != nil {
+				t.Fatalf("decode provider config: %v", err)
+			}
+			prov, model, err := buildProvider(cfg)
+			if err != nil {
+				t.Fatalf("buildProvider: %v", err)
+			}
+			if model.SupportsImages != tt.want {
+				t.Errorf("session model SupportsImages = %v, want %v", model.SupportsImages, tt.want)
+			}
+			models := prov.Models()
+			if len(models) != 1 || models[0].SupportsImages != tt.want {
+				t.Errorf("provider catalog models = %+v, want one model with SupportsImages=%v", models, tt.want)
+			}
+		})
 	}
 }
 
