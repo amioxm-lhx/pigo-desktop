@@ -751,11 +751,23 @@ pub async fn route(
             }
         }
         "pi-desktop/fs/list" => {
-            let Some(root) = workspace_root(state).await else {
-                return err("INVALID_ARGUMENT", "workspace required");
-            };
+            let (root, extra) = readable_roots(state).await;
             let rel = params.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            match fsops::list_dir(Path::new(&root), rel) {
+            if rel.trim().is_empty() {
+                let Some(root) = root else {
+                    return err("INVALID_ARGUMENT", "workspace required");
+                };
+                return match fsops::list_dir(&root, "") {
+                    Ok(entries) => ok(entries),
+                    Err(e) => err("INVALID_ARGUMENT", e),
+                };
+            }
+            // Relative paths stay workspace-rooted; absolute paths may point at
+            // any registered project-group root, same as fs/read and fs/reveal.
+            let Some(dir) = fsops::resolve_openable_path(rel, root.as_deref(), &extra) else {
+                return err("INVALID_ARGUMENT", "path outside allowed roots");
+            };
+            match fsops::list_dir(&dir, "") {
                 Ok(entries) => ok(entries),
                 Err(e) => err("INVALID_ARGUMENT", e),
             }
@@ -1395,8 +1407,63 @@ async fn readable_roots(
     state: &std::sync::Arc<AppState>,
 ) -> (Option<std::path::PathBuf>, Vec<std::path::PathBuf>) {
     let root = workspace_root(state).await.map(std::path::PathBuf::from);
-    let extra = vec![state.scratch_dir(), state.attachments_dir()];
+    let mut extra = vec![state.scratch_dir(), state.attachments_dir()];
+    extra.extend(group_workspace_roots(state, root.as_deref()).await);
     (root, extra)
+}
+
+/// Member roots of the logical project group that owns the visible workspace.
+///
+/// A multi-root project stores its folders as sibling roots of one group; the
+/// file panel and chat file links may open any of them, matching the runtime
+/// rule that absolute paths inside a registered group root stay in bounds.
+async fn group_workspace_roots(
+    state: &std::sync::Arc<AppState>,
+    workspace: Option<&Path>,
+) -> Vec<std::path::PathBuf> {
+    let Some(workspace) = workspace else {
+        return Vec::new();
+    };
+    let Ok(listing) = state.host.call("project.groups.list", json!({})).await else {
+        return Vec::new();
+    };
+    let Some(groups) = listing.get("groups").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let workspace_key = canonical_key(workspace);
+    for group in groups {
+        let Some(roots) = group.get("roots").and_then(Value::as_array) else {
+            continue;
+        };
+        let members: Vec<std::path::PathBuf> = roots
+            .iter()
+            .filter_map(|root| root.get("path").and_then(Value::as_str))
+            .map(std::path::PathBuf::from)
+            .collect();
+        let owns_workspace = members
+            .iter()
+            .any(|member| canonical_key(member) == workspace_key);
+        if !owns_workspace {
+            continue;
+        }
+        return members
+            .into_iter()
+            .filter(|member| canonical_key(member) != workspace_key)
+            .collect();
+    }
+    Vec::new()
+}
+
+/// Canonical comparison key for directories that may not resolve yet.
+fn canonical_key(path: &Path) -> String {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let unified = resolved.to_string_lossy().replace('\\', "/");
+    let trimmed = unified.trim_end_matches('/').to_string();
+    if cfg!(windows) {
+        trimmed.to_lowercase()
+    } else {
+        trimmed
+    }
 }
 
 fn instruction_path(

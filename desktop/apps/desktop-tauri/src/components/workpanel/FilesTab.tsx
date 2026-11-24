@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FsEntry } from "@pi-desktop/shared";
 import { useAppStore } from "../../stores/app-store";
@@ -11,6 +11,15 @@ type DirState = { entries: FsEntry[]; error?: boolean };
 
 const FILE_TAB_PREFIX = "file:";
 
+function trimRoot(path: string): string {
+  return path.replaceAll("\\", "/").replace(/\/+$/, "");
+}
+
+function leafName(path: string): string {
+  const parts = path.split("/");
+  return parts[parts.length - 1] || path;
+}
+
 /**
  * The workspace folder tree.
  *
@@ -19,13 +28,40 @@ const FILE_TAB_PREFIX = "file:";
  * therefore a pure navigator, and the panel keeps it mounted while another tab
  * is active so folder expansion and scroll position survive a detour into a
  * file.
+ *
+ * Multi-root projects get a root switcher above the tree: each member folder of
+ * the logical project is its own subtree, because a session still has exactly
+ * one working directory (the Primary root).
  */
 export function FilesTab() {
   const { t } = useTranslation();
   const workspace = useAppStore((s) => s.workspace);
+  const groupRoots = useAppStore((s) => s.projectGroupRoots);
   const activeTabId = useAppStore((s) => s.activeWorkPanelTabId);
   const openFileInWorkPanel = useAppStore((s) => s.openFileInWorkPanel);
-  const root = workspace?.path ?? null;
+  const workspaceRoot = trimRoot(workspace?.path ?? "");
+
+  const roots = useMemo(() => {
+    const list: { path: string; label: string }[] = [];
+    for (const raw of groupRoots) {
+      const path = trimRoot(raw);
+      if (!path) continue;
+      if (list.some((entry) => entry.path.toLowerCase() === path.toLowerCase())) {
+        continue;
+      }
+      list.push({ path, label: leafName(path) });
+    }
+    if (list.length === 0 && workspaceRoot) {
+      list.push({ path: workspaceRoot, label: leafName(workspaceRoot) });
+    }
+    return list;
+  }, [groupRoots, workspaceRoot]);
+
+  const [pickedRoot, setPickedRoot] = useState<string | null>(null);
+  const root =
+    roots.find((entry) => entry.path === pickedRoot)?.path ?? roots[0]?.path ?? null;
+  const isPrimary = Boolean(root && workspaceRoot && root.toLowerCase() === workspaceRoot.toLowerCase());
+
   const selected =
     activeTabId?.startsWith(FILE_TAB_PREFIX)
       ? activeTabId.slice(FILE_TAB_PREFIX.length)
@@ -34,8 +70,8 @@ export function FilesTab() {
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  // Workspace switches reset all browsing state. Guarded so it only fires on
-  // an actual root change: an unconditional [root] effect also runs on the
+  // Root switches reset all browsing state. Guarded so it only fires on an
+  // actual root change: an unconditional [root] effect also runs on the
   // StrictMode remount, wiping a tree the user had already opened.
   const prevRoot = useRef(root);
   useEffect(() => {
@@ -45,11 +81,13 @@ export function FilesTab() {
     setExpanded(new Set());
   }, [root]);
 
+  // Absolute paths are accepted by fs/list for every registered group root.
   const loadDir = useCallback(
     async (rel: string) => {
       if (!root) return;
+      const target = rel ? `${root}/${rel}` : root;
       try {
-        const res = await api.fsList(rel);
+        const res = await api.fsList(target);
         setDirs((prev) => ({ ...prev, [rel]: { entries: res.entries } }));
       } catch {
         setDirs((prev) => ({ ...prev, [rel]: { entries: [], error: true } }));
@@ -124,14 +162,20 @@ export function FilesTab() {
           </div>
         );
       }
+      // The Primary root keeps compact workspace-relative tab ids; files from
+      // sibling roots open by absolute path so the viewer stays unambiguous.
+      const openPath = isPrimary ? childRel : `${root}/${childRel}`;
       return (
         <button
           key={childRel}
           type="button"
-          className={cx("file-tree-row", selected === childRel && "active")}
+          className={cx(
+            "file-tree-row",
+            (selected === childRel || selected === openPath) && "active",
+          )}
           style={{ paddingLeft: 12 + depth * 14 + 16 }}
-          onClick={() => openFileInWorkPanel(childRel)}
-          title={childRel}
+          onClick={() => openFileInWorkPanel(openPath)}
+          title={openPath}
         >
           <IconFileText size={14} />
           <span className="file-tree-name">{entry.name}</span>
@@ -150,5 +194,32 @@ export function FilesTab() {
     );
   }
 
-  return <div className="file-tree">{renderDir("", 0)}</div>;
+  return (
+    <div className="file-tree">
+      {roots.length > 1 ? (
+        <div
+          className="file-tree-roots"
+          role="tablist"
+          style={{ display: "flex", flexWrap: "wrap", gap: 4, padding: "6px 8px" }}
+        >
+          {roots.map((entry) => (
+            <button
+              key={entry.path}
+              type="button"
+              role="tab"
+              aria-selected={entry.path === root}
+              className={cx("file-tree-row", entry.path === root && "active")}
+              style={{ padding: "2px 8px", width: "auto", flex: "0 0 auto" }}
+              title={entry.path}
+              onClick={() => setPickedRoot(entry.path)}
+            >
+              <IconFolder size={14} />
+              <span className="file-tree-name">{entry.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {renderDir("", 0)}
+    </div>
+  );
 }

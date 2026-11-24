@@ -227,6 +227,7 @@ export function createEventsSlice({
         event.type === "turn_start" ||
         event.type === "compaction_start"
       ) {
+        runtime.runningSessionSince.set(envelope.sessionId, Date.now());
         set((state) => ({
           runningSessions: {
             ...state.runningSessions,
@@ -242,6 +243,7 @@ export function createEventsSlice({
           ),
         }));
       } else if (event.type === "compaction_end" && event.reason === "manual") {
+        runtime.runningSessionSince.delete(envelope.sessionId);
         set((state) => ({
           runningSessions: {
             ...state.runningSessions,
@@ -251,6 +253,7 @@ export function createEventsSlice({
         void flushPendingSessionConfiguration(envelope.sessionId);
         void get().refreshQueuedPrompts(envelope.sessionId);
       } else if (event.type === "agent_end" || event.type === "error") {
+        runtime.runningSessionSince.delete(envelope.sessionId);
         set((state) => ({
           runningSessions: {
             ...state.runningSessions,

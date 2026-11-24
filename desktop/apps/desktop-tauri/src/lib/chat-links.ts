@@ -148,37 +148,101 @@ function normalizeWorkspaceRel(path: string): string | null {
   return segments.length > 0 ? segments.join("/") : null;
 }
 
+function isAbsolutePath(path: string): boolean {
+  return /^[A-Za-z]:\//.test(path) || path.startsWith("/");
+}
+
+/** Collapse dot segments without discarding a POSIX, drive, or UNC anchor. */
+function normalizeAbsolutePath(path: string): string | null {
+  const unified = path.replaceAll("\\", "/");
+  if (!isAbsolutePath(unified)) return null;
+  const drive = /^[A-Za-z]:\//.test(unified);
+  const unc = unified.startsWith("//");
+  const prefix = drive ? unified.slice(0, 3) : unc ? "//" : "/";
+  const minimumSegments = unc ? 2 : 0;
+  const segments: string[] = [];
+  for (const segment of unified.slice(prefix.length).split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (segments.length <= minimumSegments) return null;
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  if (unc && segments.length < minimumSegments) return null;
+  return `${prefix}${segments.join("/")}`;
+}
+
+/** Case-insensitive for drive/UNC paths, exact for POSIX paths. */
+function pathIsUnder(path: string, base: string): boolean {
+  const windows =
+    /^[A-Za-z]:\//.test(path) ||
+    /^[A-Za-z]:\//.test(base) ||
+    path.startsWith("//") ||
+    base.startsWith("//");
+  const lhs = windows ? path.toLowerCase() : path;
+  const rhs = windows ? base.toLowerCase() : base;
+  return lhs === rhs || lhs.startsWith(rhs.endsWith("/") ? rhs : `${rhs}/`);
+}
+
+function resolveAbsolutePath(
+  path: string,
+  root?: string | null,
+  extraRoots?: readonly string[] | null,
+): string | null {
+  const normalized = normalizeAbsolutePath(path);
+  if (!normalized) return null;
+  const primary = root ? normalizeAbsolutePath(root) : null;
+  if (primary && pathIsUnder(normalized, primary)) {
+    return normalizeWorkspaceRel(normalized.slice(primary.length));
+  }
+  for (const extra of extraRoots ?? []) {
+    const base = normalizeAbsolutePath(extra);
+    // Containment must be checked after normalization: a raw under-root prefix
+    // can still escape through `..`. fs/read accepts registered absolute roots.
+    if (base && pathIsUnder(normalized, base)) return normalized;
+  }
+  return null;
+}
+
 /**
- * Map a chat-mentioned path onto a workspace-relative path accepted by the
- * fs panel IPC. Absolute paths must live under the workspace root.
- * Unprefixed relative paths are workspace-rooted. `./` and `../` resolve
- * against `baseDir` (the viewed markdown file's directory) when provided,
- * otherwise against the workspace root. `~`, parent escapes, and paths
- * outside the root return null.
+ * Map a chat-mentioned path onto a path accepted by the fs panel IPC.
+ * Absolute paths inside the workspace root collapse to a workspace-relative
+ * path; absolute paths inside another root of the same multi-root project stay
+ * absolute, because the host accepts every registered group root. Unprefixed
+ * relative paths are workspace-rooted. `./` and `../` resolve against
+ * `baseDir` (the viewed markdown file's directory) when provided, otherwise
+ * against the workspace root. `~`, parent escapes, and paths outside all roots
+ * return null.
  */
 export function toWorkspaceRel(
   path: string,
   root?: string | null,
   baseDir?: string | null,
+  extraRoots?: readonly string[] | null,
 ): string | null {
   if (!path) return null;
   if (path.startsWith("~")) return null;
 
+  const unified = path.replaceAll("\\", "/");
+  if (isAbsolutePath(unified)) {
+    return resolveAbsolutePath(unified, root, extraRoots);
+  }
+
   let rel: string;
-  if (path.startsWith("/")) {
-    if (!root) return null;
-    const cleanRoot = root.replace(/\/+$/, "");
-    if (path === cleanRoot) return null;
-    if (!path.startsWith(cleanRoot + "/")) return null;
-    rel = path.slice(cleanRoot.length + 1);
-  } else if (isDotRelative(path)) {
+  if (isDotRelative(path)) {
     const base = (baseDir ?? "").replaceAll("\\", "/").replace(/\/+$/, "");
     rel = base ? `${base}/${path}` : path;
   } else {
     rel = path;
   }
 
-  return normalizeWorkspaceRel(rel);
+  const unifiedRel = rel.replaceAll("\\", "/");
+  if (isAbsolutePath(unifiedRel)) {
+    return resolveAbsolutePath(unifiedRel, root, extraRoots);
+  }
+  return normalizeWorkspaceRel(unifiedRel);
 }
 
 export type ChatPreviewTarget =
@@ -190,6 +254,7 @@ export function resolvePreviewTarget(
   text: string,
   root?: string | null,
   baseDir?: string | null,
+  extraRoots?: readonly string[] | null,
 ): ChatPreviewTarget | null {
   const trimmed = text.trim();
   if (isHttpUrl(trimmed)) return { kind: "url", url: trimmed };
@@ -197,12 +262,12 @@ export function resolvePreviewTarget(
   if (at) {
     // Scratch/attachment @refs stay absolute so fs/open can contain them.
     if (at.startsWith("/")) return { kind: "file", path: at };
-    const rel = toWorkspaceRel(at, root, baseDir);
+    const rel = toWorkspaceRel(at, root, baseDir, extraRoots);
     return rel ? { kind: "file", path: rel } : null;
   }
   const file = parseFileRef(trimmed);
   if (!file) return null;
-  const rel = toWorkspaceRel(file, root, baseDir);
+  const rel = toWorkspaceRel(file, root, baseDir, extraRoots);
   return rel ? { kind: "file", path: rel } : null;
 }
 
@@ -210,13 +275,14 @@ export function resolvePreviewTarget(
 export function getToolPreviewTarget(
   args: unknown,
   root?: string | null,
+  extraRoots?: readonly string[] | null,
 ): ChatPreviewTarget | null {
   if (!args || typeof args !== "object") return null;
   const record = args as Record<string, unknown>;
   for (const key of ["path", "file_path", "filePath"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) {
-      const rel = toWorkspaceRel(value.trim(), root);
+      const rel = toWorkspaceRel(value.trim(), root, null, extraRoots);
       if (rel) return { kind: "file", path: rel };
       return null;
     }
@@ -256,13 +322,14 @@ export function splitChatText(
   text: string,
   root?: string | null,
   baseDir?: string | null,
+  extraRoots?: readonly string[] | null,
 ): ChatTextSegment[] {
   const segments: ChatTextSegment[] = [];
   let last = 0;
   for (const match of text.matchAll(SCAN_RE)) {
     const raw = match[0];
     const start = match.index ?? 0;
-    const target = resolvePreviewTarget(raw, root, baseDir);
+    const target = resolvePreviewTarget(raw, root, baseDir, extraRoots);
     if (!target) continue;
     if (start > last) segments.push({ kind: "text", text: text.slice(last, start) });
     const label =
@@ -301,6 +368,7 @@ export function linkifyMdastTree(
   tree: MdastNode | null | undefined,
   root?: string | null,
   baseDir?: string | null,
+  extraRoots?: readonly string[] | null,
 ): void {
   walk(tree, false);
 
@@ -312,7 +380,7 @@ export function linkifyMdastTree(
     for (const child of node.children) {
       if (!child || typeof child.type !== "string") continue;
       if (!nextSkip && child.type === "text" && typeof child.value === "string") {
-        const segments = splitChatText(child.value, root, baseDir);
+        const segments = splitChatText(child.value, root, baseDir, extraRoots);
         if (segments.length === 1 && segments[0].kind === "text") {
           next.push(child);
           continue;
@@ -350,10 +418,11 @@ export function linkifyMdastTree(
 export function remarkChatFileLinks(
   root?: string | null,
   baseDir?: string | null,
+  extraRoots?: readonly string[] | null,
 ) {
   return function remarkChatFileLinksPlugin() {
     return (tree: MdastNode) => {
-      linkifyMdastTree(tree, root, baseDir);
+      linkifyMdastTree(tree, root, baseDir, extraRoots);
     };
   };
 }

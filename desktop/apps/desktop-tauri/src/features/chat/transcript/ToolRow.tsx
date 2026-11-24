@@ -139,6 +139,7 @@ export const ToolRow = memo(function ToolRow({
   const { t } = useTranslation();
   const detailsId = useId();
   const root = useAppStore((s) => s.workspace?.path);
+  const groupRoots = useAppStore((s) => s.projectGroupRoots);
   const openTarget = useOpenPreviewTarget();
   const toggleSubagentPanel = useAppStore((s) => s.toggleSubagentPanel);
   const subagentPanel = useAppStore((s) => s.subagentPanel);
@@ -167,7 +168,7 @@ export const ToolRow = memo(function ToolRow({
   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
   const argSummary = getToolSummary(message.toolName, message.toolArgs);
   const previewTarget = PREVIEWABLE_ACTIONS.has(action)
-    ? getToolPreviewTarget(message.toolArgs, root)
+    ? getToolPreviewTarget(message.toolArgs, root, groupRoots)
     : null;
   // A run row keeps its command in the head and only its output in the body, so
   // the head carries the two things the body no longer offers: a copy of the

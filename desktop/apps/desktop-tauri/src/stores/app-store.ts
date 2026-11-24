@@ -683,6 +683,7 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       saveSidebarPreferences(preferencesFromState(get()));
       if (currentWorkspace?.path) {
+        void get().refreshProjectGroupRoots();
         rememberProject({
           path: currentWorkspace.path,
           name: currentWorkspace.name || currentWorkspace.path,

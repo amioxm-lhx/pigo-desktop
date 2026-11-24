@@ -1032,6 +1032,15 @@
   position: fixed;
 }
 
+/* A modal scrim (z-index 40) must read as one surface across the whole window,
+ * including the titlebar corner. The control band normally sits at 200 so page
+ * chrome cannot paint over it; while any scrim is mounted it drops below the
+ * scrim and returns to its normal seat as soon as the dialog closes. */
+:root:has(.overlay, .search-overlay) .window-controls,
+:root:has(.overlay, .search-overlay) .window-chrome-row {
+  z-index: 30;
+}
+
 .window-control-btn {
   -webkit-app-region: no-drag;
   app-region: no-drag;

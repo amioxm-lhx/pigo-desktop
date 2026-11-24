@@ -47,6 +47,9 @@ import type {
   SessionHistoryWindow,
 } from "../app-state";
 import {
+  isStaleSince,
+  querySessionStatus,
+  STALE_RUNNING_MS,
   type SessionConfiguration,
   type SessionRuntime,
 } from "../runtime/session-runtime";
@@ -629,11 +632,60 @@ export function createSessionSlice({
         }));
         return;
       }
+      const staleRunning =
+        get().runningSessions[sessionId] &&
+        isStaleSince(runtime.runningSessionSince, sessionId, STALE_RUNNING_MS);
+      if (staleRunning) {
+        try {
+          const status = await querySessionStatus(sessionId);
+          const isTurnRunning =
+            status.status.isRunning || status.status.pendingToolConfirmations > 0;
+          if (!isTurnRunning) {
+            set((state) => ({
+              runningSessions: {
+                ...state.runningSessions,
+                [sessionId]: false,
+              },
+            }));
+            runtime.runningSessionSince.delete(sessionId);
+          }
+        } catch (error) {
+          runtime.pendingSessionConfigurations.set(
+            sessionId,
+            runtime.mergeSessionConfiguration(
+              runtime.pendingSessionConfigurations.get(sessionId),
+              config,
+            ),
+          );
+          set((state) => ({
+            sessions: state.sessions.map((session) =>
+              session.id === sessionId
+                ? applyOptimisticSessionConfiguration(session, config)
+                : session,
+            ),
+          }));
+          throw error;
+        }
+      }
       if (get().pendingPlans[sessionId]?.status === "pending") return;
-      if (
-        get().runningSessions[sessionId] ||
-        runtime.sessionConfigurationFlushes.has(sessionId)
-      ) {
+      if (get().runningSessions[sessionId]) {
+        runtime.pendingSessionConfigurations.set(
+          sessionId,
+          runtime.mergeSessionConfiguration(
+            runtime.pendingSessionConfigurations.get(sessionId),
+            config,
+          ),
+        );
+        set((state) => ({
+          sessions: state.sessions.map((session) =>
+            session.id === sessionId
+              ? applyOptimisticSessionConfiguration(session, config)
+              : session,
+          ),
+        }));
+        return;
+      }
+      if (runtime.sessionConfigurationFlushes.has(sessionId)) {
         runtime.pendingSessionConfigurations.set(
           sessionId,
           runtime.mergeSessionConfiguration(

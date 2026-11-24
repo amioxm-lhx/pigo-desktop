@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { FsReadResult } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
+import { useAppStore } from "../../stores/app-store";
 import { Markdown } from "../Markdown";
 import { fileDirOf } from "../../lib/chat-links";
 import { TooltipButton } from "../ui";
@@ -18,6 +19,34 @@ import { IconExternal, IconFileText } from "../icons";
 import { WorkTabEmpty } from "./WorkTabEmpty";
 
 const VIEWER_LINE_CAP = 5000;
+
+function isAbsoluteFsPath(path: string): boolean {
+  return /^(?:[A-Za-z]:[\\/]|\/)/.test(path);
+}
+
+/**
+ * Candidate IPC paths for one tab. Relative links are workspace-rooted first;
+ * on a multi-root project the same relative path is retried inside the other
+ * registered roots, so links written against a sibling folder still open.
+ */
+function readCandidates(
+  path: string,
+  workspaceRoot: string | null | undefined,
+  groupRoots: readonly string[],
+): string[] {
+  if (!path || isAbsoluteFsPath(path) || groupRoots.length === 0) return [path];
+  const primary = (workspaceRoot ?? "")
+    .replaceAll("\\", "/")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+  const candidates = [path];
+  for (const root of groupRoots) {
+    const base = root.replaceAll("\\", "/").replace(/\/+$/, "");
+    if (!base || base.toLowerCase() === primary) continue;
+    candidates.push(`${base}/${path.replaceAll("\\", "/")}`);
+  }
+  return candidates;
+}
 
 const EXT_LANG: Record<string, string> = {
   ts: "typescript",
@@ -159,6 +188,9 @@ export function FileViewer({
   const { t } = useTranslation();
   const [file, setFile] = useState<FsReadResult | null>(null);
   const [error, setError] = useState(false);
+  const [openedPath, setOpenedPath] = useState(path);
+  const workspaceRoot = useAppStore((s) => s.workspace?.path);
+  const groupRoots = useAppStore((s) => s.projectGroupRoots);
 
   // The header names the file once; the muted hint is its containing folder,
   // which is empty for a root-level file and would only repeat the name.
@@ -169,18 +201,33 @@ export function FileViewer({
     let cancelled = false;
     setFile(null);
     setError(false);
-    api
-      .fsRead(path, mimeType)
-      .then((result) => {
-        if (!cancelled) setFile(result);
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      });
+    setOpenedPath(path);
+    const candidates = readCandidates(path, workspaceRoot, groupRoots);
+    void (async () => {
+      for (const candidate of candidates) {
+        try {
+          const result = await api.fsRead(candidate, mimeType);
+          if (!cancelled) {
+            setOpenedPath(candidate);
+            setFile(result);
+          }
+          return;
+        } catch (error) {
+          // A missing file may live under another registered root. Permission,
+          // bridge, and internal failures are authoritative and stay visible.
+          const code = (error as { code?: unknown })?.code;
+          if (code !== "NOT_FOUND") {
+            if (!cancelled) setError(true);
+            return;
+          }
+        }
+      }
+      if (!cancelled) setError(true);
+    })();
     return () => {
       cancelled = true;
     };
-  }, [path, mimeType]);
+  }, [path, mimeType, workspaceRoot, groupRoots]);
 
   return (
     <div className="file-viewer">
@@ -199,7 +246,7 @@ export function FileViewer({
           className="icon-btn"
           tooltip={t("panel.files.reveal")}
           ariaLabel={t("panel.files.reveal")}
-          onClick={() => void api.fsReveal(path)}
+          onClick={() => void api.fsReveal(openedPath)}
         >
           <IconExternal size={14} />
         </TooltipButton>
@@ -211,7 +258,7 @@ export function FileViewer({
           <div className="file-tree-note">{t("panel.files.loading")}</div>
         ) : file.kind === "text" && isMarkdownPath(path) ? (
           <div className="file-viewer-markdown prose-chat">
-            <Markdown source={file.content ?? ""} baseDir={fileDirOf(path)} />
+            <Markdown source={file.content ?? ""} baseDir={fileDirOf(openedPath)} />
           </div>
         ) : file.kind === "text" ? (
           <HighlightedText path={path} content={file.content ?? ""} />

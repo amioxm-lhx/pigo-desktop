@@ -26,6 +26,37 @@ import type { StoreAccess } from "../slices/types";
 export const SESSION_TRANSCRIPT_CACHE_LIMIT = 20;
 export const SESSION_TRANSCRIPT_PAGE_SIZE = 100;
 export const SESSION_TRANSCRIPT_CONTENT_LIMIT = 64 * 1024;
+export const STALE_RUNNING_MS = 5 * 60 * 1000;
+
+export function isStaleSince(
+  sinceMap: Map<string, number>,
+  id: string,
+  maxAgeMs: number,
+): boolean {
+  const since = sinceMap.get(id);
+  return since === undefined || Date.now() - since > maxAgeMs;
+}
+
+export function querySessionStatus(
+  sessionId: string,
+): ReturnType<typeof api.getStatus> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("session.getStatus timeout")),
+      10_000,
+    );
+    api.getStatus(sessionId).then(
+      (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export type SubmittedComposerDraft = {
   messageCountBeforeSend: number;
@@ -51,6 +82,9 @@ export type SessionRuntime = {
   readonly pendingSessionConfigurations: Map<string, SessionConfiguration>;
   readonly sessionConfigurationFlushes: Map<string, Promise<void>>;
   readonly sessionOlderLoads: Map<string, Promise<void>>;
+  /** Epoch ms when `runningSessions[id]` was last flipped `true`. Used to
+   *  detect stale guards after the event channel drops idle. */
+  readonly runningSessionSince: Map<string, number>;
   beginNavigationIntent: () => number;
   navigationIntentIsCurrent: (intent: number) => boolean;
   newSessionScopeKey: (projectPath?: string | null) => string;
@@ -130,6 +164,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const sessionOlderLoads = new Map<string, Promise<void>>();
   const toolStartsByCallId = new Map<string, ToolStart>();
   const planSyncGenerations = new Map<string, number>();
+  const runningSessionSince = new Map<string, number>();
 
   function cacheSessionTranscript(
     id: string,
@@ -378,6 +413,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     pendingSessionConfigurations,
     sessionConfigurationFlushes,
     sessionOlderLoads,
+    runningSessionSince,
     beginNavigationIntent: () => navigationIntents.begin(),
     navigationIntentIsCurrent: (intent) => navigationIntents.isCurrent(intent),
     newSessionScopeKey: (projectPath) =>

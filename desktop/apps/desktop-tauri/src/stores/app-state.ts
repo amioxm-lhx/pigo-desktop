@@ -147,6 +147,12 @@ export type AppState = {
   createProjectDialogOpen: boolean;
   activeProjectPath?: string;
   projectMeta: Record<string, ProjectMeta>;
+  /**
+   * Absolute roots of the logical project group that contains the visible
+   * workspace. Multi-root projects keep member folders here so the file panel
+   * and chat file links can reach them.
+   */
+  projectGroupRoots: string[];
   /** Kept as a flat map for lightweight consumers (Sidebar). */
   projectCollapsed: Record<string, boolean>;
   projectSort: ProjectSort;
@@ -314,6 +320,8 @@ export type AppState = {
     includeArchived?: boolean;
   }) => SessionSummary[];
   getSortedProjects: () => ProjectWorkspace[];
+  /** Re-resolve the visible project group's roots after group edits. */
+  refreshProjectGroupRoots: () => Promise<void>;
   refreshProviders: () => Promise<void>;
   /** Load a provider's model list into the cache (no-op when cached). */
   loadProviderModels: (providerId: string) => Promise<void>;

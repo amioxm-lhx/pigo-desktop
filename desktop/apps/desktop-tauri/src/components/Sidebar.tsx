@@ -42,7 +42,11 @@ import {
   sidebarSessionStatus,
   type SidebarSessionStatus,
 } from "../lib/sidebar-session-status";
-import type { SessionSummary } from "@pi-desktop/shared";
+import type {
+  ProjectGroupRecord,
+  ProjectGroupRoot,
+  SessionSummary,
+} from "@pi-desktop/shared";
 import type {
   ProjectMeta,
   ProjectSort,
@@ -239,6 +243,7 @@ export function Sidebar({
   const activateProject = useAppStore((s) => s.activateProject);
   const closeProjectAction = useAppStore((s) => s.closeProject);
   const renameProject = useAppStore((s) => s.renameProject);
+  const refreshProjectGroupRoots = useAppStore((s) => s.refreshProjectGroupRoots);
   const toggleSessionPinned = useAppStore((s) => s.toggleSessionPinned);
   const archiveSessionAction = useAppStore((s) => s.archiveSession);
   const restoreSession = useAppStore((s) => s.restoreSession);
@@ -262,7 +267,14 @@ export function Sidebar({
   const [sortOpen, setSortOpen] = useState(false);
   const [sessionMenu, setSessionMenu] = useState<string | null>(null);
   const [renameFor, setRenameFor] = useState<SessionSummary | null>(null);
-  const [editProjectFor, setEditProjectFor] = useState<ProjectEntry | null>(null);
+  const [editProjectFor, setEditProjectFor] = useState<{
+    path: string;
+    name: string;
+    groupId?: string;
+    roots?: ProjectGroupRoot[];
+    legacy?: boolean;
+  } | null>(null);
+  const [durableProjects, setDurableProjects] = useState<ProjectGroupRecord[]>([]);
   const [projectMenu, setProjectMenu] = useState<string | null>(null);
   const [sectionMenu, setSectionMenu] = useState<"sessions" | "projects" | null>(null);
   const [menuPosition, setMenuPosition] = useState<{
@@ -393,6 +405,21 @@ export function Sidebar({
       sidebarResizeRef.current = null;
     };
   }, [onWidthChange]);
+
+  useEffect(() => {
+    let canceled = false;
+    void api
+      .listProjectGroups()
+      .then(({ groups }) => {
+        if (!canceled) setDurableProjects(groups);
+      })
+      .catch(() => {
+        // Sidebar falls back to openProjects/workspace/sessions if host listing fails.
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [sessions]);
 
   const showArchived = sessionView.archived;
   const sessionSort = sessionView.sort;
@@ -1147,8 +1174,21 @@ export function Sidebar({
     }
   };
 
-  const editProjectEntry = (entry: ProjectEntry, name: string) => {
-    renameProject(entry.path, name);
+  const editProjectEntry = (group: ProjectGroupRecord) => {
+    renameProject(group.primaryPath, group.name);
+    setDurableProjects((current) => {
+      const idx = current.findIndex(
+        (g) =>
+          g.id === group.id ||
+          normalizeProjectPath(g.primaryPath) ===
+            normalizeProjectPath(group.primaryPath),
+      );
+      if (idx < 0) return [...current, group];
+      const next = [...current];
+      next[idx] = group;
+      return next;
+    });
+    void refreshProjectGroupRoots();
   };
 
   const forkSession = async (session: SessionSummary) => {
@@ -1890,7 +1930,21 @@ export function Sidebar({
               data-action="edit-project"
               onClick={() => {
                 closeMenus(false);
-                setEditProjectFor(entry);
+                const entryKey = normalizeProjectPath(entry.path);
+                const group = durableProjects.find((g) => {
+                  const gKey = normalizeProjectPath(g.primaryPath);
+                  if (gKey && gKey === entryKey) return true;
+                  return g.roots.some(
+                    (root) => normalizeProjectPath(root.path) === entryKey,
+                  );
+                });
+                setEditProjectFor({
+                  path: group?.primaryPath ?? entry.path,
+                  name: group?.name ?? entry.name,
+                  groupId: group?.id,
+                  roots: group?.roots,
+                  legacy: group?.legacy,
+                });
               }}
             >
               <IconPencil size={14} />
@@ -2210,7 +2264,10 @@ export function Sidebar({
         <ProjectEditDialog
           project={editProjectFor}
           onClose={() => setEditProjectFor(null)}
-          onSaved={(group) => editProjectEntry(editProjectFor, group.name)}
+          onSaved={(group) => {
+            editProjectEntry(group);
+            setEditProjectFor(null);
+          }}
           onError={reportError}
         />
       ) : null}
