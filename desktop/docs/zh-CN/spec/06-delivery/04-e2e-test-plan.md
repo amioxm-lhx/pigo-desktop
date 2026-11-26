@@ -4768,7 +4768,7 @@ IPC 请求无法关闭。
 | E——工具和权限 | E2E-008a、E2E-014、E2E-015、E2E-016、E2E-017、E2E-018、E2E-019、E2E-024I、E2E-024K、E2E-040、E2E-049、E2E-074、E2E-093、E2E-097、 E2E-099、E2E-100、E2E-101、E2E-102、E2E-103、E2E-105、E2E-106、E2E-107、E2E-111、E2E-112、E2E-113、E2E-114、E2E-115、E2E-116、 E2E-119、E2E-121、E2E-122、E2E-123、E2E-142、E2E-145、E2E-147、E2E-PLUGIN-imported-pi-package-skills、E2E-166 |
 | F——坚持 | E2E-020、E2E-021、E2E-036、E2E-037、E2E-038、E2E-040、E2E-042、E2E-047、E2E-048、E2E-051、E2E-054、E2E-056、E2E-061、E2E-062、 E2E-064、E2E-066、E2E-068、E2E-071、E2E-072、E2E-073、E2E-082、E2E-084、E2E-096、E2E-098、E2E-102、E2E-102b、E2E-103、E2E-代理-001、 E2E-061a、E2E-073a、E2E-104、E2E-106、E2E-107、E2E-108、E2E-109、E2E-110、E2E-112、E2E-118、E2E-119、E2E-120、E2E-121、E2E-123、E2E-142、E2E-146、E2E-148、E2E-151、E2E-171、E2E-005J |
 | F——持久化（项目排序） | E2E-253 |
-| G——插件 | E2E-022、E2E-022A、E2E-022B、E2E-022C、E2E-023、E2E-024、E2E-024B、E2E-024C、E2E-024D、E2E-024E、E2E-024W、E2E-024F、E2E-024G、E2E-024H、 E2E-024I、E2E-024J、E2E-024K、E2E-024L、E2E-024M、E2E-024N、E2E-024O、E2E-024P、E2E-025、E2E-026、E2E-105、E2E-117、E2E-120、E2E-122、E2E-123、E2E-148、E2E-153、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency |
+| G——插件 | E2E-022、E2E-022A、E2E-022B、E2E-022C、E2E-023、E2E-024、E2E-024B、E2E-024C、E2E-024D、E2E-024E、E2E-024W、E2E-024F、E2E-024G、E2E-024H、 E2E-024I、E2E-024J、E2E-024K、E2E-024L、E2E-024M、E2E-024N、E2E-024O、E2E-024P、E2E-025、E2E-026、E2E-105、E2E-117、E2E-120、E2E-122、E2E-123、E2E-148、E2E-153、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency、E2E-PLUGIN-skills-catalog-reaches-agent |
 | H——诊断 | E2E-027、E2E-031、E2E-034、E2E-042、E2E-096、E2E-098、E2E-104、E2E-107、E2E-108、E2E-109、E2E-110、E2E-113、E2E-115、E2E-116、 E2E-118、E2E-121、E2E-146、E2E-194、E2E-195 |
 | 安全性 | E2E-028、E2E-029、E2E-030、E2E-024J、E2E-024K、E2E-024M、E2E-049、E2E-068、E2E-086、E2E-105、E2E-106、E2E-107、E2E-108、E2E-109、 E2E-110、E2E-112、E2E-113、E2E-115、E2E-116、E2E-117、E2E-119、E2E-121、E2E-122、E2E-123、E2E-142、E2E-148、E2E-151、E2E-153 |
 | 品质 | E2E-032、E2E-033、E2E-039、E2E-043、E2E-044、E2E-045、E2E-046、E2E-047、E2E-048、E2E-048A、E2E-049、E2E-050、E2E-053、E2E-055、 E2E-056、E2E-057、E2E-058、E2E-059、E2E-060、E2E-061、E2E-062、E2E-063、E2E-064、E2E-065、E2E-066、E2E-067、E2E-068、E2E-069、 E2E-070、E2E-071、E2E-072、E2E-073、E2E-074、E2E-075、E2E-076、E2E-077、E2E-078、E2E-079、E2E-080、E2E-081、E2E-082、E2E-083、 E2E-084、E2E-085、E2E-086、E2E-092、E2E-093、E2E-094、E2E-095、E2E-096、E2E-097、E2E-098、E2E-099、E2E-100、E2E-101、E2E-102、 E2E-102a、E2E-102b、E2E-103、E2E-AGENTS-001、E2E-024N、E2E-024O、E2E-059a、E2E-060b、E2E-060c、E2E-060d、E2E-061a、E2E-073a、E2E-111、 E2E-114、E2E-117、E2E-118、E2E-119、E2E-120、E2E-122、E2E-123、E2E-142、E2E-143、E2E-144、E2E-145、E2E-146、E2E-147、E2E-148、E2E-150、E2E-151、E2E-153、E2E-194、E2E-195、E2E-199、E2E-200、E2E-201、E2E-202、E2E-203、E2E-204、E2E-209、E2E-210、E2E-250、E2E-PLUGIN-imported-pi-package-skills |
@@ -4816,7 +4816,7 @@ IPC 请求无法关闭。
 | 后MVP | E2E-022A、E2E-022B、E2E-022C、E2E-024I、E2E-024J、E2E-024K、E2E-024L、E2E-024M（插件路线图 R2/R3/R6） |
 | 基线后本地自动化 | E2E-220 |
 | MVP 后远程控制 | E2E-221、E2E-222、E2E-223、E2E-224、E2E-225、E2E-226、E2E-227、E2E-228、E2E-229、E2E-230、E2E-231、E2E-232 |
-| 受信任扩展（R7 v1） | E2E-241、E2E-242、E2E-243、E2E-244、E2E-245、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency |
+| 受信任扩展（R7 v1） | E2E-241、E2E-242、E2E-243、E2E-244、E2E-245、E2E-PLUGIN-imported-pi-package-skills、E2E-PLUGIN-import-extension-installs-dependencies、E2E-PLUGIN-import-extension-reports-missing-dependency、E2E-PLUGIN-skills-catalog-reaches-agent |
 | M6+（员工） | E2E-STAFF-resident-driver-runs-a-pinned-workflow、E2E-STAFF-human-gate-stops-an-unattended-run、E2E-STAFF-employee-key-pays-and-never-reaches-the-renderer、E2E-STAFF-memory-promotion-gate-and-shared-visibility 、E2E-STAFF-overview-surfaces-only-unresolved-exceptions |
 
 `US-UI-*` 视觉场景（§UI shell 视觉场景）追踪到
@@ -6545,6 +6545,28 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **验收**：安全、质量
 - **里程碑**：MVP 后（R7 v1）
 - **状态**：部分自动化（`pnpm test:e2e:trusted-extensions`）；移植后的仓库中未实现。本场景验收的受信任扩展 runner 属于 Node sidecar，M4 已将其移除（ADR 0251）。Electron main 仍保留扩展桥，但 Go sidecar 注册的方法里没有 `extensions.command.run`，该方法会返回 method-not-found，因此任何扩展命令、hook 或工具都无法运行；`pnpm test:e2e:trusted-extensions` 已不适用于本仓库。上游的无头旅程覆盖插件发现/投影、项目范围、加载状态与诊断。
+
+#### E2E-PLUGIN-skills-catalog-reaches-agent：已授权的插件技能进入有效技能目录
+
+- **前提条件**：一个从市场（或本地 `.piplug`）安装的纯技能插件在
+  `contributes.skills` 下声明一个或多个 Markdown 文档，并申请
+  `agent.prompt.inject`；插件已启用，且激活范围匹配当前会话项目。
+- **步骤**：
+  1. 在范围内项目打开会话，展开输入框的 `/` 菜单。
+  2. 检查 `skills.active` 与 sidecar 的启动参数。
+  3. 要求智能体使用其中一个贡献技能。
+  4. 禁用插件，再撤销 `agent.prompt.inject`，每次变更后重复步骤 1-2。
+  5. 把插件范围改到另一个项目，并在范围外新建会话。
+- **预期**：每个声明的技能在 `skills.active` 中恰好出现一次，id 为
+  `<pluginId>/<skillId>`，`source` 为 `plugin:<pluginId>`，并带有磁盘路径；
+  `/` 菜单列出相同 id；sidecar 技能目录包含这些条目，模型可通过 `Skill`
+  读取正文。禁用插件、撤销授权或在范围外会话中，下一次提示时条目消失，无需
+  重启应用。缺失、超限或越界的技能路径会被跳过，不会让 RPC 失败。
+- **链接规格**：`07-plugins/01-plugin-system.md`；`07-plugins/16-trusted-extensions.md` §3.2；ADR 0039
+- **验收**：E（工具与权限）、G（插件）、质量
+- **里程碑**：MVP 后（R7 v1）
+- **状态**：由 host-core 单元测试（`plugins::skills`）自动化覆盖；桌面端完整
+  E2E 尚未自动化。
 
 #### E2E-PLUGIN-imported-pi-package-skills：显式导入包后按插件权限提供技能
 

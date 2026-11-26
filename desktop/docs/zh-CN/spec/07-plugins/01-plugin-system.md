@@ -290,7 +290,9 @@ Host Main (PI-Desktop)
 
 技能以声明方式贡献（`contributes.skills` + `agent.prompt.inject`），
 不由插件调用：主机将目录放在系统提示符中，并且
-模型通过内置的 `Skill` 工具 (D174) 加载主体。有计划，没有
+模型通过内置的 `Skill` 工具 (D174) 加载主体。目录来自已启用、状态就绪、
+激活范围匹配当前会话项目且已授予 `agent.prompt.inject` 的插件；技能 id 为
+`<pluginId>/<skillId>`，正文保留在磁盘上，直到模型按需读取。有计划，没有
 目前曝光：`pi.agent.appendSystemHint(text)`。
 
 ### 后台服务（需要 `background.service`）

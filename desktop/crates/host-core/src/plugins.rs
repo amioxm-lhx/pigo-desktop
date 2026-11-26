@@ -23,6 +23,7 @@ pub mod marketplace;
 mod model;
 mod permissions;
 mod registry;
+mod skills;
 mod validation;
 
 pub use manifest::PluginManifest;

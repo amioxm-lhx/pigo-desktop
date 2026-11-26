@@ -3897,7 +3897,25 @@ async fn handle_request(
         "skills.active" => {
             let project_path = params.get("projectPath").and_then(Value::as_str);
             let mut st = state.lock().await;
-            let skills = st.user_skills.active_for(project_path).map_err(skill_err)?;
+            let user_skills = st.user_skills.active_for(project_path).map_err(skill_err)?;
+            let plugin_skills = st.plugins.active_skill_catalog(project_path);
+            let mut skills: Vec<Value> =
+                user_skills.into_iter().map(|skill| json!(skill)).collect();
+            for skill in plugin_skills {
+                skills.push(json!({
+                    "id": skill.id,
+                    "name": skill.name,
+                    "description": skill.description,
+                    "enabled": true,
+                    "level": "global",
+                    "scope": skill.scope,
+                    "source": format!("plugin:{}", skill.plugin_id),
+                    "path": skill.path.to_string_lossy(),
+                    "sizeBytes": skill.size_bytes,
+                    "createdAt": skill.updated_at,
+                    "updatedAt": skill.updated_at,
+                }));
+            }
             Ok(json!({ "skills": skills }))
         }
         "skills.create" => {
