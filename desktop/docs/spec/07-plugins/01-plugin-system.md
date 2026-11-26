@@ -304,8 +304,11 @@ Namespace: `pi.plugin.*`
 
 Skills are contributed declaratively (`contributes.skills` + `agent.prompt.inject`),
 not invoked by the plugin: the host puts the catalog in the system prompt and the
-model loads a body through the built-in `Skill` tool (D174). Planned, not
-currently exposed: `pi.agent.appendSystemHint(text)`.
+model loads a body through the built-in `Skill` tool (D174). The catalog comes
+from plugins that are enabled, ready, scope-matching for the session's project,
+and granted `agent.prompt.inject`; ids are `<pluginId>/<skillId>` and bodies stay
+on disk until the model asks for them. Planned, not currently exposed:
+`pi.agent.appendSystemHint(text)`.
 
 ### Background services (requires `background.service`)
 - `pi.services.register({ id, start, stop? })`

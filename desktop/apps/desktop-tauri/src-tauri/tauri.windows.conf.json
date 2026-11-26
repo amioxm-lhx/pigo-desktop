@@ -3,8 +3,14 @@
   "bundle": {
     "resources": {
       "../resources/models.dev/api.json": "models.dev/api.json",
+      "../../../dist/pigo.exe": "pigo.exe",
       "../../../target/release/pi-desktop-host-core.exe": "bin/pi-desktop-host-core.exe",
       "../../../sidecar/build/pi-go-desktop-agent.exe": "bin/pi-go-desktop-agent.exe"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh"
+      }
     }
   }
 }

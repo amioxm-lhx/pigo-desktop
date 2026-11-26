@@ -64,8 +64,37 @@ if (Test-Path $VcVars) {
 # is judged by $LASTEXITCODE instead, so relax the preference from here on.
 $ErrorActionPreference = "Continue"
 
-# ---------- 1/4 Rust host-core ----------
-Step "[1/4] cargo build --release -p host-core"
+# ---------- 1/5 pigo CLI ----------
+# pigo.exe is neither a cargo artifact nor the sidecar: it is the standalone Go
+# CLI, and the desktop shell only spawns it for the remote-control channel
+# (`pigo im serve`, Feishu/WeChat). remote_channel.rs::resolve_binary() looks
+# for a sibling of pigo-desktop.exe, so tauri.windows.conf.json bundles
+# dist\pigo.exe to the installer root. Build it on every run — Go's build cache
+# makes this a few seconds, and shipping a stale CLI is the worse failure.
+Step "[1/5] go build ./cmd/pigo -> dist\pigo.exe"
+$RepoRoot = Split-Path $Root -Parent
+$PigoOut  = Join-Path $Root "dist\pigo.exe"
+New-Item -ItemType Directory -Force -Path (Split-Path $PigoOut -Parent) | Out-Null
+$PrevCgo = $env:CGO_ENABLED
+$env:CGO_ENABLED = "0"
+Push-Location $RepoRoot
+try {
+    $PigoVersion = (& git.exe describe --tags --always --dirty 2>$null | Select-Object -First 1)
+    if (-not $PigoVersion) { $PigoVersion = "dev" }
+    $PigoCommit = (& git.exe rev-parse --short HEAD 2>$null | Select-Object -First 1)
+    if (-not $PigoCommit) { $PigoCommit = "none" }
+    $PigoDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $PigoLdflags = "-s -w -X main.version=$PigoVersion -X main.commit=$PigoCommit -X main.date=$PigoDate"
+    & go.exe build -trimpath -ldflags $PigoLdflags -o $PigoOut .\cmd\pigo 2>&1 | Tee-Object -FilePath $Log -Append
+    if ($LASTEXITCODE -ne 0) { Fail "pigo CLI 构建失败 (exit $LASTEXITCODE)" }
+} finally {
+    Pop-Location
+    if ($null -eq $PrevCgo) { Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue } else { $env:CGO_ENABLED = $PrevCgo }
+}
+if (-not (Test-Path $PigoOut)) { Fail "未生成 $PigoOut" }
+
+# ---------- 2/5 Rust host-core ----------
+Step "[2/5] cargo build --release -p host-core"
 & cargo.exe build --release -p host-core 2>&1 | Tee-Object -FilePath $Log -Append
 if ($LASTEXITCODE -ne 0) {
     Fail "host-core 编译失败 (exit $LASTEXITCODE)。若日志出现 'os error 5 / 拒绝访问'，说明安全软件拦截了 build-script 启动子进程：请退出 360 主动防御，或把 $Root\target 加入白名单后重试。"
@@ -73,33 +102,33 @@ if ($LASTEXITCODE -ne 0) {
 $HostExe = Join-Path $Root "target\release\pi-desktop-host-core.exe"
 if (-not (Test-Path $HostExe)) { Fail "未生成 $HostExe" }
 
-# ---------- 2/4 Go sidecar ----------
+# ---------- 3/5 Go sidecar ----------
 $AgentExe = Join-Path $Root "sidecar\build\pi-go-desktop-agent.exe"
 if (-not (Test-Path $AgentExe)) {
-    Step "[2/4] 构建 Go sidecar"
+    Step "[3/5] 构建 Go sidecar"
     & node.exe "scripts\build-agent.mjs" 2>&1 | Tee-Object -FilePath $Log -Append
     if ($LASTEXITCODE -ne 0) { Fail "sidecar 构建失败 (exit $LASTEXITCODE)" }
 } else {
-    Step "[2/4] Go sidecar 已存在，跳过"
+    Step "[3/5] Go sidecar 已存在，跳过"
 }
 
-# ---------- 3/4 renderer ----------
+# ---------- 4/5 renderer ----------
 $Dist = Join-Path $Root "apps\desktop-tauri\dist\index.html"
 if (-not (Test-Path $Dist)) {
-    Step "[3/4] 构建前端渲染器"
+    Step "[4/5] 构建前端渲染器"
     & pnpm.cmd --filter "@pi-desktop/desktop..." build 2>&1 | Tee-Object -FilePath $Log -Append
     if ($LASTEXITCODE -ne 0) { Fail "前端构建失败 (exit $LASTEXITCODE)" }
 } else {
-    Step "[3/4] 前端 dist 已存在，跳过"
+    Step "[4/5] 前端 dist 已存在，跳过"
 }
 
-# ---------- 3.5/4 Windows resources ----------
+# ---------- 4.5/5 Windows resources ----------
 # The minimal .msvc toolchain has no mt.exe / rc.exe, so tauri-winres is
 # patched out (.vendor/tauri-build). Without an RT_MANIFEST the loader binds
 # comctl32 v5 and the exe dies at startup with 0xC0000139
 # ("TaskDialogIndirect not found"). Inject the manifest + window icon directly
 # into the PE resource section instead.
-Step "[3.5/4] 注入 Windows 资源 (Common-Controls v6 manifest + 窗口图标)"
+Step "[4.5/5] 注入 Windows 资源 (Common-Controls v6 manifest + 窗口图标)"
 $MainExe  = Join-Path $Root "target\release\pigo-desktop.exe"
 $Manifest = Join-Path $Root "apps\desktop-tauri\src-tauri\pigo-desktop.exe.manifest"
 $Icon     = Join-Path $Root "apps\desktop-tauri\build\icon.ico"
@@ -111,7 +140,7 @@ $Python = (Get-Command python -ErrorAction SilentlyContinue).Source
 if (-not $Python) { $Python = (Get-Command py -ErrorAction SilentlyContinue).Source }
 if (-not $Python) { Fail "未找到 python.exe / py.exe，Windows 资源注入需要 Python 3" }
 
-# ---------- 3.5/4 + 4/4 inject, bundle, verify ----------
+# ---------- 4.5/5 + 5/5 inject, bundle, verify ----------
 # `tauri build` compiles the crate with its own environment, so it relinks
 # whenever the renderer bundle changed — and that relink wipes the injected
 # .rsrc. There is no separate cargo invocation that leaves it idle. So: inject,
@@ -119,10 +148,8 @@ if (-not $Python) { Fail "未找到 python.exe / py.exe，Windows 资源注入�
 # binary and bundle once more (the second pass finds cargo already up to date).
 $BundledWithResources = $false
 for ($attempt = 1; $attempt -le 2; $attempt++) {
-    if ($attempt -eq 1) {
-        Step "[3.5/4] 注入 Windows 资源 (Common-Controls v6 manifest + 窗口图标)"
-    } else {
-        Step "[3.5/4] 资源被重链接覆盖，重新注入后再次打包（第 2 次）"
+    if ($attempt -gt 1) {
+        Step "[4.5/5] 资源被重链接覆盖，重新注入后再次打包（第 2 次）"
         # A relink produced a newer binary, so the saved pristine copy is an
         # older build; the injector restores <exe>.bak first, which would ship
         # the previous version. Drop it so the current binary is the baseline.
@@ -131,7 +158,7 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
     & $Python $Embed $MainExe $Manifest --icon $Icon 2>&1 | Tee-Object -FilePath $Log -Append
     if ($LASTEXITCODE -ne 0) { Fail "Windows 资源注入失败 (exit $LASTEXITCODE)" }
 
-    Step "[4/4] Tauri 打包 (bundles: $Bundles)  -- 首次会下载 NSIS，请耐心等待"
+    Step "[5/5] Tauri 打包 (bundles: $Bundles)  -- 首次会下载 NSIS，请耐心等待"
     Push-Location (Join-Path $Root "apps\desktop-tauri")
     try {
         & pnpm.cmd dlx "@tauri-apps/cli@^2" build --bundles $Bundles 2>&1 | Tee-Object -FilePath $Log -Append
@@ -152,6 +179,28 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
 }
 if (-not $BundledWithResources) {
     Fail "两次尝试后 .rsrc 仍被覆盖（会复现 TaskDialogIndirect 错误）。请检查 target/release/pigo-desktop.exe 是否有安全软件改写。"
+}
+
+# ---------- verify the CLI actually made it into the bundle ----------
+# Tauri silently renders no File line when a resources source is missing, so a
+# missing pigo.exe would otherwise only surface as a broken remote-control page
+# on the customer's machine.
+$NsiScript = Join-Path $Root "target\release\nsis\x64\installer.nsi"
+if (Test-Path $NsiScript) {
+    $NsiText = Get-Content $NsiScript -Raw
+    if ($NsiText -notmatch 'oname=pigo\.exe') {
+        Fail "安装包脚本里没有 pigo.exe（检查 tauri.windows.conf.json 的 resources 映射与 dist\pigo.exe 是否生成）"
+    }
+    Add-Content -Path $Log -Value "verified: installer.nsi bundles pigo.exe" -Encoding UTF8
+}
+
+# ---------- dev convenience ----------
+# A portable run of target\release\pigo-desktop.exe resolves the CLI as its
+# sibling too, so mirror the fresh binary there. The installer reads
+# dist\pigo.exe, so this copy cannot affect the bundle.
+$ReleaseDir = Join-Path $Root "target\release"
+if (Test-Path $ReleaseDir) {
+    Copy-Item $PigoOut (Join-Path $ReleaseDir "pigo.exe") -Force
 }
 
 # ---------- result ----------
