@@ -40,10 +40,6 @@ mod router;
 mod rpc;
 mod session_export;
 mod shell;
-mod staff_driver;
-mod staff_site_scripts;
-mod staff_sites;
-mod staff_watch;
 mod state;
 mod stocks;
 mod subagents;
@@ -130,8 +126,6 @@ fn main() {
         provider_bindings: std::sync::Mutex::new(std::collections::HashMap::new()),
         session_import_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         model_import_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
-        staff: staff_driver::Resident::new(),
-        watch: staff_watch::Watch::new(),
         stocks: stocks_engine,
         remote_channel,
     });
@@ -182,16 +176,10 @@ fn main() {
             }
             events::install_sidecar_proxy(handle.clone(), &app_state);
             events::dispatch(handle.clone(), app_state.clone(), host_rx, sidecar_rx);
-            // The resident staff driver starts only after the handshakes: a
-            // claim against a booting host would just fill the error slot.
             let boot_handle = handle.clone();
             let boot_state = app_state.clone();
-            let driver_handle = handle.clone();
-            let driver_state = app_state.clone();
             tauri::async_runtime::spawn(async move {
                 boot::boot(boot_handle, boot_state).await;
-                staff_driver::start(driver_handle.clone(), driver_state.clone());
-                staff_watch::start(driver_handle, driver_state);
             });
             Ok(())
         })

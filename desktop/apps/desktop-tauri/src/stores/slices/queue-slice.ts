@@ -314,6 +314,7 @@ export function createQueueSlice({
           : { text: content, fileReferences: [] },
       };
       runtime.submittedComposerDrafts.set(startedIn, submission);
+      runtime.runningSessionSince.set(startedIn, Date.now());
       set((state) => ({
         isRunning: state.activeSessionId === startedIn ? true : state.isRunning,
         error: null,

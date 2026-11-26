@@ -73,23 +73,6 @@ fn arg_str<'a>(params: &'a Value, keys: &[&str]) -> Option<&'a str> {
     None
 }
 
-/// Site channels arrive as a bare string (`signIn`) or as `{ channel }`
-/// inside a merged patch (`update`).
-fn site_channel(params: &Value) -> String {
-    params
-        .as_str()
-        .or_else(|| params.get("channel").and_then(Value::as_str))
-        .unwrap_or("")
-        .to_string()
-}
-
-fn site_result(result: Result<Value, crate::staff_sites::SiteError>) -> Value {
-    match result {
-        Ok(value) => ok(value),
-        Err(error) => err(error.code, error.message),
-    }
-}
-
 pub async fn route(
     app: AppHandle,
     state: &std::sync::Arc<AppState>,
@@ -107,18 +90,6 @@ pub async fn route(
             let mut merged = config.clone();
             if let Some(object) = merged.as_object_mut() {
                 object.insert("id".into(), json!(id));
-                params = merged;
-            }
-        }
-    }
-
-    // `staff/sites/update` is a two-argument channel: the renderer passes the
-    // channel name and the patch separately.
-    if channel == "pi-desktop/staff/sites/update" {
-        if let (Some(name), Some(patch)) = (args.first().and_then(Value::as_str), args.get(1)) {
-            let mut merged = patch.clone();
-            if let Some(object) = merged.as_object_mut() {
-                object.insert("channel".into(), json!(name));
                 params = merged;
             }
         }
@@ -780,11 +751,23 @@ pub async fn route(
             }
         }
         "pi-desktop/fs/list" => {
-            let Some(root) = workspace_root(state).await else {
-                return err("INVALID_ARGUMENT", "workspace required");
-            };
+            let (root, extra) = readable_roots(state).await;
             let rel = params.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            match fsops::list_dir(Path::new(&root), rel) {
+            if rel.trim().is_empty() {
+                let Some(root) = root else {
+                    return err("INVALID_ARGUMENT", "workspace required");
+                };
+                return match fsops::list_dir(&root, "") {
+                    Ok(entries) => ok(entries),
+                    Err(e) => err("INVALID_ARGUMENT", e),
+                };
+            }
+            // Relative paths stay workspace-rooted; absolute paths may point at
+            // any registered project-group root, same as fs/read and fs/reveal.
+            let Some(dir) = fsops::resolve_openable_path(rel, root.as_deref(), &extra) else {
+                return err("INVALID_ARGUMENT", "path outside allowed roots");
+            };
+            match fsops::list_dir(&dir, "") {
                 Ok(entries) => ok(entries),
                 Err(e) => err("INVALID_ARGUMENT", e),
             }
@@ -1296,77 +1279,6 @@ pub async fn route(
             crate::stocks::stocks_result(crate::stocks::watch_remove(state, &params))
         }
 
-        // ── staff residents ───────────────────────────────────────────────
-        "pi-desktop/staff/scheduler/status" => ok(state.staff.status()),
-        "pi-desktop/staff/watch/status" => ok(crate::staff_watch::status(state)),
-        "pi-desktop/staff/watch/run" => ok(crate::staff_watch::run_now(&app, state).await),
-        "pi-desktop/staff/employees/runNow" => {
-            let employee_id = arg_str(&params, &["employeeId", "id"])
-                .map(str::to_string)
-                .or_else(|| params.as_str().map(str::to_string))
-                .unwrap_or_default();
-            if employee_id.is_empty() {
-                return err("INVALID_ARGUMENT", "employeeId required");
-            }
-            crate::staff_driver::run_now(&app, state, &employee_id).await
-        }
-        "pi-desktop/staff/sites/list" => ok(crate::staff_sites::list(&app, state).await),
-        "pi-desktop/staff/sites/signIn" => {
-            let name = site_channel(&params);
-            let result = crate::staff_sites::sign_in(&app, &name).await;
-            site_result(result)
-        }
-        "pi-desktop/staff/sites/signOut" => {
-            let name = site_channel(&params);
-            let result = crate::staff_sites::sign_out(&app, state, &name).await;
-            site_result(result)
-        }
-        "pi-desktop/staff/sites/update" => {
-            let name = site_channel(&params);
-            let result = crate::staff_sites::update(&app, state, &name, &params).await;
-            site_result(result)
-        }
-        "pi-desktop/staff/sites/collect" => {
-            let name = site_channel(&params);
-            let result = crate::staff_sites::collect(&app, state, &name).await;
-            site_result(result)
-        }
-        "pi-desktop/staff/data/export" => {
-            // Ledger export through a native save dialog (ported from the
-            // Electron staff-ipc handler): the renderer only suggests a NAME.
-            let body = params.get("body").and_then(|v| v.as_str()).unwrap_or("");
-            if body.is_empty() {
-                return err("INVALID_ARGUMENT", "nothing to export");
-            }
-            let suggested = params
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("pi-agent-data.json")
-                .chars()
-                .map(|c| match c {
-                    '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-                    other => other,
-                })
-                .collect::<String>()
-                .trim()
-                .to_string();
-            let file_name = if suggested.is_empty() {
-                "pi-agent-data.json".to_string()
-            } else {
-                suggested
-            };
-            let Some(target) = native::save_file(&app, &file_name) else {
-                return ok(json!({ "saved": false }));
-            };
-            match std::fs::write(&target, body) {
-                Ok(()) => ok(json!({
-                    "saved": true,
-                    "path": target.to_string_lossy(),
-                    "bytes": body.len(),
-                })),
-                Err(e) => err("INTERNAL", e.to_string()),
-            }
-        }
         "pi-desktop/session/export" => {
             // CLI /export parity. host-core's own transcript JSONL is not
             // readable by the CLI, so translate the `session.get` detail into
@@ -1495,8 +1407,63 @@ async fn readable_roots(
     state: &std::sync::Arc<AppState>,
 ) -> (Option<std::path::PathBuf>, Vec<std::path::PathBuf>) {
     let root = workspace_root(state).await.map(std::path::PathBuf::from);
-    let extra = vec![state.scratch_dir(), state.attachments_dir()];
+    let mut extra = vec![state.scratch_dir(), state.attachments_dir()];
+    extra.extend(group_workspace_roots(state, root.as_deref()).await);
     (root, extra)
+}
+
+/// Member roots of the logical project group that owns the visible workspace.
+///
+/// A multi-root project stores its folders as sibling roots of one group; the
+/// file panel and chat file links may open any of them, matching the runtime
+/// rule that absolute paths inside a registered group root stay in bounds.
+async fn group_workspace_roots(
+    state: &std::sync::Arc<AppState>,
+    workspace: Option<&Path>,
+) -> Vec<std::path::PathBuf> {
+    let Some(workspace) = workspace else {
+        return Vec::new();
+    };
+    let Ok(listing) = state.host.call("project.groups.list", json!({})).await else {
+        return Vec::new();
+    };
+    let Some(groups) = listing.get("groups").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let workspace_key = canonical_key(workspace);
+    for group in groups {
+        let Some(roots) = group.get("roots").and_then(Value::as_array) else {
+            continue;
+        };
+        let members: Vec<std::path::PathBuf> = roots
+            .iter()
+            .filter_map(|root| root.get("path").and_then(Value::as_str))
+            .map(std::path::PathBuf::from)
+            .collect();
+        let owns_workspace = members
+            .iter()
+            .any(|member| canonical_key(member) == workspace_key);
+        if !owns_workspace {
+            continue;
+        }
+        return members
+            .into_iter()
+            .filter(|member| canonical_key(member) != workspace_key)
+            .collect();
+    }
+    Vec::new()
+}
+
+/// Canonical comparison key for directories that may not resolve yet.
+fn canonical_key(path: &Path) -> String {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let unified = resolved.to_string_lossy().replace('\\', "/");
+    let trimmed = unified.trim_end_matches('/').to_string();
+    if cfg!(windows) {
+        trimmed.to_lowercase()
+    } else {
+        trimmed
+    }
 }
 
 fn instruction_path(

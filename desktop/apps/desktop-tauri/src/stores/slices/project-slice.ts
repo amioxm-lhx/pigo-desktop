@@ -105,6 +105,7 @@ export function createProjectSlice({
   | "reorderProjects"
   | "getVisibleSessions"
   | "getSortedProjects"
+  | "refreshProjectGroupRoots"
 > {
   return {
     activateProject: async (path, opts) => {
@@ -141,6 +142,7 @@ export function createProjectSlice({
           openProjectPaths,
           openProjects,
           page: "chat" as const,
+          ...(switchesVisibleProject ? { projectGroupRoots: [] } : {}),
           ...(switchesVisibleProject && !preserveConversation
             ? {
                 ...clearSessionPanes(),
@@ -157,7 +159,32 @@ export function createProjectSlice({
         branch: workspace.branch,
       });
       persistCurrentSidebar(get);
+      void get().refreshProjectGroupRoots();
       return workspace;
+    },
+
+    refreshProjectGroupRoots: async () => {
+      const workspacePath = get().workspace?.path;
+      if (!workspacePath) {
+        set({ projectGroupRoots: [] });
+        return;
+      }
+      const key = normalizeProjectPath(workspacePath);
+      try {
+        const { groups } = await api.listProjectGroups();
+        if (normalizeProjectPath(get().workspace?.path) !== key) return;
+        const group = groups.find((candidate) =>
+          candidate.roots.some(
+            (root) => normalizeProjectPath(root.path) === key,
+          ),
+        );
+        set({
+          projectGroupRoots: group ? group.roots.map((root) => root.path) : [],
+        });
+      } catch {
+        if (normalizeProjectPath(get().workspace?.path) !== key) return;
+        set({ projectGroupRoots: [] });
+      }
     },
 
     refreshProject: async (path) => {
@@ -285,6 +312,7 @@ export function createProjectSlice({
       set({
         workspace: null,
         activeProjectPath: undefined,
+        projectGroupRoots: [],
         ...(preserveConversation
           ? {}
           : {

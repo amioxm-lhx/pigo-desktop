@@ -69,33 +69,6 @@ import type {
   ProjectWorkspace,
   PullRequestSummary,
   ScheduledTask,
-  StaffCredentialProfile,
-  StaffDataExportResult,
-  StaffDataStats,
-  StaffDecision,
-  StaffDispatchScope,
-  StaffEmployee,
-  StaffGraph,
-  StaffGraphValidation,
-  StaffMemoryItem,
-  StaffContent,
-  StaffDirective,
-  StaffLead,
-  StaffMetric,
-  StaffReportSummary,
-  StaffPreset,
-  StaffPresetInstallResult,
-  StaffPruneResult,
-  StaffRun,
-  StaffSchedulerStatus,
-  StaffWatchOutcome,
-  StaffWatchStatus,
-  StaffSuggestion,
-  StaffSite,
-  StaffSiteSignInResult,
-  StaffCollectedPage,
-  StaffWorkflow,
-  StaffWorkflowVersion,
   StockAdviceItem,
   StockApiKeyStatus,
   StockPlan,
@@ -186,56 +159,6 @@ declare global {
   }
 }
 
-/**
- * The staff calls that change rows, named one by one.
- *
- * The resident driver announces its own work, but a write the owner makes on a
- * page happens inside that page and announces nothing: the page that made it
- * refetches, while every other surface counting the same rows -- the badge on
- * the rail, the board next door -- keeps its old number until its own timer
- * comes round. Half a minute of a number that disagrees with the list under it
- * is long enough to read as a bug, so a write that lands raises a signal in
- * this window and `onStaffChanged` listens for it as well as for the host.
- *
- * Named rather than derived from the verb on the end: "status" is a write for a
- * piece of content and a read for the scheduler, and a list that confused the
- * two would refetch the whole console every time a page asked the time.
- */
-const STAFF_WRITE_CHANNELS = new Set<string>([
-  IPC.invoke.staffPresetsInstall,
-  IPC.invoke.staffProfileCreate,
-  IPC.invoke.staffProfileUpdate,
-  IPC.invoke.staffProfileSetSecret,
-  IPC.invoke.staffProfileDelete,
-  IPC.invoke.staffWorkflowCreate,
-  IPC.invoke.staffWorkflowUpdate,
-  IPC.invoke.staffWorkflowDelete,
-  IPC.invoke.staffEmployeeCreate,
-  IPC.invoke.staffEmployeeUpdate,
-  IPC.invoke.staffEmployeeDelete,
-  IPC.invoke.staffEmployeeRunNow,
-  IPC.invoke.staffMemoryWrite,
-  IPC.invoke.staffMemoryPublish,
-  IPC.invoke.staffMemorySupersede,
-  IPC.invoke.staffMemoryRetire,
-  IPC.invoke.staffSiteSignIn,
-  IPC.invoke.staffSiteSignOut,
-  IPC.invoke.staffSiteUpdate,
-  IPC.invoke.staffLeadSave,
-  IPC.invoke.staffLeadMove,
-  IPC.invoke.staffContentSave,
-  IPC.invoke.staffContentStatus,
-  IPC.invoke.staffMetricSave,
-  IPC.invoke.staffAdviceDerive,
-  IPC.invoke.staffAdviceDecide,
-  IPC.invoke.staffDirectiveUpdate,
-  IPC.invoke.staffDataPrune,
-  IPC.invoke.staffWatchRun,
-]);
-
-/** Raised in this window when a write the owner made here has landed. */
-const STAFF_WRITE_EVENT = "pi:staff-write";
-
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   if (!window.piDesktop?.invoke) {
     throw new Error("piDesktop preload bridge unavailable");
@@ -249,11 +172,6 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
     error.code = result.error.code;
     error.details = result.error.details;
     throw error;
-  }
-  // A failed call changed nothing, so nothing is announced: only a write that
-  // actually landed moves the numbers the other pages are holding.
-  if (STAFF_WRITE_CHANNELS.has(channel)) {
-    window.dispatchEvent(new Event(STAFF_WRITE_EVENT));
   }
   return result.data;
 }
@@ -687,187 +605,6 @@ export const api = {
   submitRemoteChannelLoginCode: (code: string) =>
     invoke<RemoteChannelState>(IPC.invoke.imChannelLoginCode, { code }),
   cancelRemoteChannelLogin: () => invoke<RemoteChannelState>(IPC.invoke.imChannelLoginCancel),
-  listStaffProfiles: () =>
-    invoke<{ profiles: StaffCredentialProfile[] }>(IPC.invoke.staffProfilesList),
-  createStaffProfile: (input: {
-    label: string;
-    providerId: string;
-    baseUrl?: string;
-    secretValue?: string;
-  }) => invoke<{ profile: StaffCredentialProfile }>(IPC.invoke.staffProfileCreate, input),
-  updateStaffProfile: (input: {
-    id: string;
-    label?: string;
-    baseUrl?: string;
-  }) => invoke<{ profile: StaffCredentialProfile }>(IPC.invoke.staffProfileUpdate, input),
-  setStaffProfileSecret: (id: string, secretValue: string) =>
-    invoke<{ profile: StaffCredentialProfile }>(IPC.invoke.staffProfileSetSecret, {
-      id,
-      secretValue,
-    }),
-  deleteStaffProfile: (id: string) =>
-    invoke<{ deleted: boolean }>(IPC.invoke.staffProfileDelete, { id }),
-  listStaffWorkflows: () =>
-    invoke<{ workflows: StaffWorkflow[] }>(IPC.invoke.staffWorkflowsList),
-  getStaffWorkflow: (id: string, version?: number) =>
-    invoke<{ workflow: StaffWorkflow; version: number; graph: StaffGraph | null }>(
-      IPC.invoke.staffWorkflowGet,
-      version === undefined ? { id } : { id, version },
-    ),
-  createStaffWorkflow: (input: {
-    name: string;
-    description?: string;
-    status?: StaffWorkflow["status"];
-    graph: StaffGraph;
-  }) => invoke<{ workflow: StaffWorkflow }>(IPC.invoke.staffWorkflowCreate, input),
-  updateStaffWorkflow: (input: {
-    id: string;
-    name?: string;
-    description?: string;
-    status?: StaffWorkflow["status"];
-    graph?: StaffGraph;
-  }) => invoke<{ workflow: StaffWorkflow }>(IPC.invoke.staffWorkflowUpdate, input),
-  listStaffWorkflowVersions: (id: string) =>
-    invoke<{ versions: StaffWorkflowVersion[] }>(IPC.invoke.staffWorkflowVersions, { id }),
-  deleteStaffWorkflow: (id: string) =>
-    invoke<{ deleted: boolean }>(IPC.invoke.staffWorkflowDelete, { id }),
-  validateStaffWorkflow: (graph: StaffGraph) =>
-    invoke<StaffGraphValidation>(IPC.invoke.staffWorkflowValidate, { graph }),
-  listStaffPresets: () => invoke<{ presets: StaffPreset[] }>(IPC.invoke.staffPresetsList),
-  /** Move hired employees onto this build's copy of their blueprint. */
-  adoptStaffBlueprint: (ids: string[]) =>
-    invoke<StaffPresetInstallResult>(IPC.invoke.staffPresetsInstall, {
-      ids,
-      adoptBlueprint: true,
-    }),
-  listStaffEmployees: () => invoke<{ employees: StaffEmployee[] }>(IPC.invoke.staffEmployeesList),
-  getStaffEmployee: (id: string) =>
-    invoke<{ employee: StaffEmployee }>(IPC.invoke.staffEmployeeGet, { id }),
-  createStaffEmployee: (input: Record<string, unknown>) =>
-    invoke<{ employee: StaffEmployee }>(IPC.invoke.staffEmployeeCreate, input),
-  updateStaffEmployee: (input: Record<string, unknown> & { id: string }) =>
-    invoke<{ employee: StaffEmployee }>(IPC.invoke.staffEmployeeUpdate, input),
-  deleteStaffEmployee: (id: string) =>
-    invoke<{ deleted: boolean }>(IPC.invoke.staffEmployeeDelete, { id }),
-  listStaffRuns: (employeeId?: string, limit = 50) =>
-    invoke<{ runs: StaffRun[] }>(IPC.invoke.staffEmployeeRuns, {
-      ...(employeeId ? { employeeId } : {}),
-      limit,
-    }),
-  runStaffEmployeeNow: (employeeId: string) =>
-    invoke<{ run: StaffRun; sessionId?: string }>(IPC.invoke.staffEmployeeRunNow, employeeId, {}),
-  refreshStaffSchedule: (id: string) =>
-    invoke<{ nextRunAt: string | null }>(IPC.invoke.staffEmployeeScheduleRefresh, { id }),
-  staffSchedulerStatus: () =>
-    invoke<StaffSchedulerStatus>(IPC.invoke.staffSchedulerStatus),
-  staffWatchStatus: () =>
-    invoke<StaffWatchStatus>(IPC.invoke.staffWatchStatus),
-  staffWatchRun: () => invoke<StaffWatchOutcome>(IPC.invoke.staffWatchRun),
-  listStaffSites: () => invoke<{ sites: StaffSite[] }>(IPC.invoke.staffSitesList),
-  signInStaffSite: (channel: string) =>
-    invoke<StaffSiteSignInResult>(IPC.invoke.staffSiteSignIn, channel),
-  signOutStaffSite: (channel: string) =>
-    invoke<{ signedIn: false }>(IPC.invoke.staffSiteSignOut, channel),
-  updateStaffSite: (
-    channel: string,
-    patch: { seedUrl?: string; maxUrls?: number; keywords?: string[] },
-  ) =>
-    invoke<StaffSite>(IPC.invoke.staffSiteUpdate, channel, patch),
-  collectStaffSite: (channel: string) =>
-    invoke<{ pages: StaffCollectedPage[] }>(IPC.invoke.staffSiteCollect, channel),
-  queryStaffMemory: (filter: {
-    scope?: string;
-    ownerId?: string;
-    kind?: string;
-    limit?: number;
-  }) => invoke<{ items: StaffMemoryItem[] }>(IPC.invoke.staffMemoryQuery, filter),
-  writeStaffMemory: (input: Record<string, unknown>) =>
-    invoke<{ item: StaffMemoryItem }>(IPC.invoke.staffMemoryWrite, input),
-  publishStaffMemory: (input: Record<string, unknown>) =>
-    invoke<{ item: StaffMemoryItem }>(IPC.invoke.staffMemoryPublish, input),
-  retireStaffMemory: (id: string) =>
-    invoke<{ retired: boolean }>(IPC.invoke.staffMemoryRetire, { id }),
-  listStaffLeads: (filter: { stage?: string; site?: string; limit?: number } = {}) =>
-    invoke<{ leads: StaffLead[]; counts: Record<string, number> }>(
-      IPC.invoke.staffLeadsList,
-      filter,
-    ),
-  saveStaffLead: (input: Record<string, unknown>) =>
-    invoke<{ lead: StaffLead }>(IPC.invoke.staffLeadSave, input),
-  moveStaffLead: (input: { id: string; stage: string; note?: string; ownerId?: string | null }) =>
-    invoke<{ lead: StaffLead }>(IPC.invoke.staffLeadMove, input),
-  listStaffContents: (
-    filter: { status?: string; channel?: string; topic?: string; leadId?: string; limit?: number } = {},
-  ) =>
-    invoke<{ contents: StaffContent[]; counts: Record<string, number> }>(
-      IPC.invoke.staffContentsList,
-      filter,
-    ),
-  saveStaffContent: (input: Record<string, unknown>) =>
-    invoke<{ content: StaffContent }>(IPC.invoke.staffContentSave, input),
-  setStaffContentStatus: (input: {
-    id: string;
-    status: string;
-    body?: string;
-    channel?: string;
-    publishedUrl?: string;
-  }) => invoke<{ content: StaffContent }>(IPC.invoke.staffContentStatus, input),
-  listStaffMetrics: (filter: { dimension?: string; since?: string; day?: string } = {}) =>
-    invoke<{ metrics: StaffMetric[] }>(IPC.invoke.staffMetricsList, filter),
-  saveStaffMetric: (input: Record<string, unknown>) =>
-    invoke<{ metric: StaffMetric }>(IPC.invoke.staffMetricSave, input),
-  staffReportSummary: (input: { day?: string; days?: number } = {}) =>
-    invoke<StaffReportSummary>(IPC.invoke.staffReportSummary, input),
-  /** What each station in the loop holds, in bytes and in rows. */
-  staffDataStats: () => invoke<StaffDataStats>(IPC.invoke.staffDataStats),
-  /**
-   * Take the stages the owner picked. A dry run measures and reports without
-   * deleting, which is what the page offers first.
-   */
-  pruneStaffData: (input: { rules: string[]; dryRun?: boolean }) =>
-    invoke<StaffPruneResult>(IPC.invoke.staffDataPrune, input),
-  /**
-   * Write the ledger out through the host's own save dialog.
-   *
-   * A download link in the page cannot say which folder to use, so the file
-   * either lands somewhere nobody looked or does not land at all; asking the
-   * main process answers with the path it wrote.
-   */
-  exportStaffData: (input: { name: string; body: string }) =>
-    invoke<StaffDataExportResult>(IPC.invoke.staffDataExport, input),
-  listStaffAdvice: (filter: { board?: string; status?: string } = {}) =>
-    invoke<{ suggestions: StaffSuggestion[] }>(IPC.invoke.staffAdviceList, filter),
-  deriveStaffAdvice: () =>
-    invoke<{ raised: StaffSuggestion[] }>(IPC.invoke.staffAdviceDerive, {}),
-  decideStaffAdvice: (input: {
-    id: string;
-    decision: "accepted" | "rejected";
-    note?: string;
-    directive?: { employeeId?: string; employeeName?: string; verb?: string };
-  }) => invoke<{ suggestion: StaffSuggestion }>(IPC.invoke.staffAdviceDecide, input),
-  listStaffDirectives: (
-    // `issuerEmployeeId` is the one that answers "what did this manager hand
-    // out": an employee's own orders and the orders it gave are different lists.
-    filter: {
-      status?: string;
-      employeeId?: string;
-      board?: string;
-      issuerEmployeeId?: string;
-      limit?: number;
-    } = {},
-  ) =>
-    invoke<{ directives: StaffDirective[] }>(IPC.invoke.staffDirectivesList, filter),
-  updateStaffDirective: (input: {
-    id: string;
-    status?: string;
-    resultNote?: string;
-  }) => invoke<{ directive: StaffDirective }>(IPC.invoke.staffDirectiveUpdate, input),
-  listStaffDecisions: (filter: { board?: string; employeeId?: string; limit?: number } = {}) =>
-    invoke<{ decisions: StaffDecision[] }>(IPC.invoke.staffDecisionsList, filter),
-  staffDispatchScope: (employeeId: string) =>
-    invoke<StaffDispatchScope>(IPC.invoke.staffDispatchScope, { employeeId }),
-  supersedeStaffMemory: (input: Record<string, unknown> & { id: string }) =>
-    invoke<{ item: StaffMemoryItem }>(IPC.invoke.staffMemorySupersede, input),
   replaceSessionMessages: (sessionId: string, messages: UiMessage[]) =>
     invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages }),
   saveSessionRevision: (input: {
@@ -1491,31 +1228,5 @@ export const api = {
   onPluginLauncherShown: (listener: () => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginLauncherShown, () => listener());
-  },
-  /**
-   * The resident driver announces roster, run, and memory changes. One reason
-   * string is enough: the console refetches whatever tab it is showing.
-   *
-   * A write made on a page in this window arrives by the other door, as the
-   * event `invoke` raises when it lands, so the rail's badge and the board
-   * next door refetch with the page that made the change rather than half a
-   * minute after it.
-   */
-  onStaffChanged: (
-    listener: (event: { reason?: string; employeeId?: string; runId?: string }) => void,
-  ) => {
-    const onWrite = () => listener({ reason: "owner" });
-    window.addEventListener(STAFF_WRITE_EVENT, onWrite);
-    const offLocal = () => window.removeEventListener(STAFF_WRITE_EVENT, onWrite);
-    if (!window.piDesktop?.on) return offLocal;
-    const offRemote = window.piDesktop.on(IPC.event.staffChanged, (payload) =>
-      listener(
-        (payload ?? {}) as { reason?: string; employeeId?: string; runId?: string },
-      ),
-    );
-    return () => {
-      offLocal();
-      offRemote();
-    };
   },
 };

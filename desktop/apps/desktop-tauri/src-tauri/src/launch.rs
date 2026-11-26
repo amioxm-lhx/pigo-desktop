@@ -46,6 +46,32 @@ pub(crate) fn effective_api_style(provider: &Value, model_id: &str) -> String {
         .to_string()
 }
 
+/// Effective image input for the exact provider/model binding. An explicit
+/// `supportsImages` override wins; missing/null follows the published record.
+pub(crate) fn effective_supports_vision(
+    provider: &Value,
+    model_id: &str,
+    model_config: &Value,
+) -> bool {
+    provider
+        .get("models")
+        .and_then(Value::as_array)
+        .and_then(|models| {
+            models
+                .iter()
+                .find(|binding| binding.get("id").and_then(Value::as_str) == Some(model_id))
+        })
+        .and_then(|binding| binding.get("supportsImages"))
+        .and_then(Value::as_bool)
+        .or_else(|| {
+            model_config
+                .get("input")
+                .and_then(Value::as_array)
+                .map(|input| input.iter().any(|item| item.as_str() == Some("image")))
+        })
+        .unwrap_or(false)
+}
+
 /// OpenCode Go / Zen gateways pin a chat to one backend by `x-opencode-session`,
 /// which the upstream runtime does not send. Sessions and subagent streams run
 /// in the sidecar, so the shell injects the routing headers at launch; the
@@ -439,11 +465,7 @@ pub async fn resolve_launch(
         .or_else(|| str_field(session, "thinkingLevel"))
         .or_else(|| str_field(settings, "defaultThinkingLevel"));
     let thinking_level = clamp_thinking(requested_thinking, &supported_levels, binding_default);
-    let supports_vision = model_config
-        .pointer("/input")
-        .and_then(|v| v.as_array())
-        .map(|input| input.iter().any(|item| item.as_str() == Some("image")))
-        .unwrap_or(false);
+    let supports_vision = effective_supports_vision(provider, &model_id, &model_config);
     // A vendor row may carry account-specific outbound headers (Copilot's
     // integration headers, Anthropic's OAuth beta header).
     let vendor_headers = provider.get("headers").cloned().filter(|value| {
@@ -683,7 +705,10 @@ pub async fn app_version(state: &AppState) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{effective_api_style, opencode_session_headers, with_engine_identity};
+    use super::{
+        effective_api_style, effective_supports_vision, opencode_session_headers,
+        with_engine_identity,
+    };
     use serde_json::json;
     use std::path::Path;
 
@@ -733,6 +758,29 @@ mod tests {
         assert_eq!(merged["x-opencode-client"], "pi-desktop");
         // No second, differently-cased copy of the caller's session header.
         assert_eq!(merged["x-opencode-session"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn image_capability_uses_the_exact_binding_override() {
+        let text_only = json!({ "input": ["text"] });
+        let published_vision = json!({ "input": ["text", "image"] });
+        let enabled = json!({ "models": [{ "id": "m", "supportsImages": true }] });
+        let disabled = json!({ "models": [{ "id": "m", "supportsImages": false }] });
+        let inherited = json!({ "models": [{ "id": "m", "supportsImages": null }] });
+
+        assert!(effective_supports_vision(&enabled, "m", &text_only));
+        assert!(!effective_supports_vision(
+            &disabled,
+            "m",
+            &published_vision
+        ));
+        assert!(effective_supports_vision(
+            &inherited,
+            "m",
+            &published_vision
+        ));
+        assert!(!effective_supports_vision(&inherited, "m", &text_only));
+        assert!(!effective_supports_vision(&json!({}), "m", &json!({})));
     }
 
     #[test]

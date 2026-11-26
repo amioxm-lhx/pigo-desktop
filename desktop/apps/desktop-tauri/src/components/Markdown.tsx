@@ -442,13 +442,14 @@ function InlineCode({
   ...rest
 }: ComponentProps<"code"> & { node?: unknown }) {
   const root = useAppStore((s) => s.workspace?.path);
+  const groupRoots = useAppStore((s) => s.projectGroupRoots);
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFile = useAppStore((s) => s.openFileInWorkPanel);
   const openUrl = useAppStore((s) => s.openUrlInWorkPanel);
   const text = typeof children === "string" ? children : null;
   const target =
     text && !className && !text.includes("\n")
-      ? resolvePreviewTarget(text, root, baseDir)
+      ? resolvePreviewTarget(text, root, baseDir, groupRoots)
       : null;
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
@@ -842,11 +843,13 @@ const Block = memo(function MarkdownBlock({
   renderDiagrams,
   workspaceRoot,
   baseDir,
+  groupRoots,
 }: {
   raw: string;
   renderDiagrams: boolean;
   workspaceRoot?: string | null;
   baseDir?: string;
+  groupRoots: string[];
 }) {
   const context = useMemo(
     () => ({
@@ -858,9 +861,9 @@ const Block = memo(function MarkdownBlock({
   const remarkPlugins = useMemo(
     () => [
       ...staticRemarkPlugins,
-      remarkChatFileLinks(workspaceRoot, baseDir),
+      remarkChatFileLinks(workspaceRoot, baseDir, groupRoots),
     ],
-    [workspaceRoot, baseDir],
+    [workspaceRoot, baseDir, groupRoots],
   );
   return (
     <MarkdownBlockContext.Provider value={context}>
@@ -886,6 +889,7 @@ export const Markdown = memo(function Markdown({
   baseDir?: string;
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
+  const groupRoots = useAppStore((s) => s.projectGroupRoots);
   const blocks = useBlocks(source);
   return (
     <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
@@ -896,6 +900,7 @@ export const Markdown = memo(function Markdown({
           renderDiagrams={renderDiagrams}
           workspaceRoot={workspaceRoot}
           baseDir={baseDir}
+          groupRoots={groupRoots}
         />
       ))}
     </MarkdownBaseDirContext.Provider>

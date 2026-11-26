@@ -123,6 +123,7 @@ export function ProjectsPage() {
   const clearProject = useAppStore((s) => s.clearProject);
   const closeProject = useAppStore((s) => s.closeProject);
   const renameProject = useAppStore((s) => s.renameProject);
+  const refreshProjectGroupRoots = useAppStore((s) => s.refreshProjectGroupRoots);
   const toggleProjectPinned = useAppStore((s) => s.toggleProjectPinned);
   const archiveProject = useAppStore((s) => s.archiveProject);
   const restoreProject = useAppStore((s) => s.restoreProject);
@@ -974,6 +975,7 @@ export function ProjectsPage() {
                 item.id === group.id || item.id === editProjectFor.groupId ? group : item,
               ),
             );
+            void refreshProjectGroupRoots();
           }}
           onError={(error) =>
             showToast(error instanceof Error ? error.message : String(error), {

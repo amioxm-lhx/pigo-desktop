@@ -6019,9 +6019,10 @@ and identify the platform validation still needed.
 #### E2E-102c: Vision-capable models receive pasted images as image input
 
 - **Preconditions**: A deterministic vision-capable models.dev model whose
-  resolved record contains `modalities.input: ["text", "image"]`; an Agent
-  session; one pasted PNG and one text prompt. Capture the renderer request,
-  main-to-sidecar payload, provider request, durable transcript, and
+  resolved record contains `modalities.input: ["text", "image"]`, plus a
+  published text-only model whose exact binding can override `supportsImages`;
+  an Agent session; one pasted PNG and one text prompt. Capture the renderer
+  request, main-to-sidecar payload, provider request, durable transcript, and
   `<data_dir>/attachments/`.
 - **Steps**:
   1. Select the vision-capable model and paste the PNG into Composer.
@@ -6030,6 +6031,10 @@ and identify the platform validation still needed.
   3. Send a prompt asking the model to identify one visible detail.
   4. Inspect the provider request and durable session message after completion.
   5. Reload the session and ask a follow-up about the same image.
+  6. Set `supportsImages: true` on the published text-only model, paste the PNG,
+     send it, and inspect the main-to-sidecar and provider payloads.
+  7. Set `supportsImages: false` on the published vision model and repeat the
+     paste/send flow.
 - **Expected**:
   - The model picker/session capability state comes from the exact models.dev
     record, and Composer shows the image as a removable chip without a
@@ -6042,6 +6047,12 @@ and identify the platform validation still needed.
     `attachments/<sha256>` ref, but no base64 or image bytes.
   - After reload, history hydration restores the image block from the bounded
     attachment root and the follow-up still has image context.
+  - The explicit `true` override produces `supportsVision: true` in the runtime
+    provider config despite the text-only published record; the sidecar's
+    provider catalog accepts the image and no image-capability error is shown.
+  - The explicit `false` override disables a published vision capability: the
+    normal request uses the safe path fallback, and the sidecar's provider
+    catalog still rejects any directly injected image block.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md` §5.1/§13c,
   `03-runtime/02-agent-runtime.md` §5c,
   `03-runtime/04-data-storage.md`, `03-runtime/13-model-catalog-and-selection.md`
@@ -6050,8 +6061,9 @@ and identify the platform validation still needed.
 - **Acceptance**: B (model config), C (conversation & stream), F (persistence),
   Quality, Security
 - **Milestone**: M5
-- **Status**: Unit-covered (`model-capabilities.test.ts`, host-core attachment
-  roundtrip); provider/UI journey Draft (run only in a capable environment when this surface changes)
+- **Status**: Unit-covered (`model-capabilities.test.ts`, launch binding-override
+  tests, sidecar runtime provider tests, host-core attachment roundtrip);
+  provider/UI journey Draft (run only in a capable environment when this surface changes)
 
 #### E2E-102d: Non-vision and oversized images use the path fallback
 

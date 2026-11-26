@@ -39,6 +39,7 @@ export const MessageRow = memo(function MessageRow({
   const isSessionMessage = Boolean(message.sessionMessage);
   const editableUserMessage = isUser && !isSessionMessage;
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
+  const groupRoots = useAppStore((s) => s.projectGroupRoots);
   const openFileRef = useOpenChatFileRef();
   // Slash prompts are stored expanded; editing works on the typed form so the
   // resent turn re-expands the template (D123).
@@ -60,12 +61,12 @@ export const MessageRow = memo(function MessageRow({
     const attachments = message.attachments;
     if (!attachments?.length) return [];
     const inline = new Set(
-      splitChatText(String(message.content || ""), workspaceRoot)
+      splitChatText(String(message.content || ""), workspaceRoot, null, groupRoots)
         .filter((segment): segment is { kind: "target"; text: string; label: string; target: { kind: "file"; path: string } } => segment.kind === "target" && segment.target.kind === "file")
         .map((segment) => segment.target.path),
     );
     return attachments.filter((attachment) => !inline.has(attachment.ref));
-  }, [message.attachments, message.content, workspaceRoot]);
+  }, [message.attachments, message.content, workspaceRoot, groupRoots]);
   const cancelEdit = () => {
     setEditValue(editSeed);
     setEditing(false);

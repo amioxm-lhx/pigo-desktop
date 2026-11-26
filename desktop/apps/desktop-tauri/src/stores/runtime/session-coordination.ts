@@ -27,7 +27,12 @@ import {
   sessionIsPinned,
 } from "../../lib/sidebar-preferences";
 import type { AppState, DraftSessionConfiguration } from "../app-state";
-import type { SessionRuntime } from "./session-runtime";
+import {
+  isStaleSince,
+  querySessionStatus,
+  STALE_RUNNING_MS,
+  type SessionRuntime,
+} from "./session-runtime";
 import type { StoreAccess } from "../slices/types";
 import { switchWorkPanelSession } from "../slices/work-panel-slice";
 
@@ -80,15 +85,55 @@ export function createSessionCoordination({
   function flushPendingSessionConfiguration(sessionId: string): Promise<void> {
     const active = runtime.sessionConfigurationFlushes.get(sessionId);
     if (active) return active;
-    if (get().runningSessions[sessionId]) return Promise.resolve();
+    if (
+      get().runningSessions[sessionId] &&
+      !isStaleSince(
+        runtime.runningSessionSince,
+        sessionId,
+        STALE_RUNNING_MS,
+      )
+    ) {
+      return Promise.resolve();
+    }
 
     const flush = (async () => {
       let failed = false;
+      if (get().runningSessions[sessionId]) {
+        try {
+          const status = await querySessionStatus(sessionId);
+          if (
+            status.status.isRunning ||
+            status.status.pendingToolConfirmations > 0
+          ) {
+            return false;
+          }
+          set((state) => ({
+            runningSessions: {
+              ...state.runningSessions,
+              [sessionId]: false,
+            },
+          }));
+          runtime.runningSessionSince.delete(sessionId);
+        } catch {
+          return true;
+        }
+      }
       while (!get().runningSessions[sessionId]) {
         const config = runtime.pendingSessionConfigurations.get(sessionId);
         if (!config) break;
+        let configureTimer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const result = await api.configureSession(sessionId, config);
+          // 给每次 RPC 加 30s timeout — 闲置后 host-core 可能卡一下
+          const result = await Promise.race([
+            api.configureSession(sessionId, config),
+            new Promise<never>((_, reject) => {
+              configureTimer = setTimeout(
+                () => reject(new Error("session.configure timeout")),
+                30_000,
+              );
+            }),
+          ]);
+          clearTimeout(configureTimer);
           if (runtime.pendingSessionConfigurations.get(sessionId) === config) {
             runtime.pendingSessionConfigurations.delete(sessionId);
           }
@@ -109,6 +154,7 @@ export function createSessionCoordination({
             },
           }));
         } catch (error) {
+          clearTimeout(configureTimer);
           get().showToast(
             error instanceof Error ? error.message : String(error),
             { variant: "error" },

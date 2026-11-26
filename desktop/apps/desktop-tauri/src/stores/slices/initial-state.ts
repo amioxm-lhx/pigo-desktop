@@ -36,6 +36,7 @@ export function createInitialState(): AppStateData {
     createProjectDialogOpen: false,
     activeProjectPath: undefined,
     projectMeta: initialSidebarPreferences.projectMeta,
+    projectGroupRoots: [],
     projectCollapsed: Object.fromEntries(
       Object.entries(initialSidebarPreferences.projectMeta)
         .filter(([, meta]) => meta.collapsed === true)
@@ -47,7 +48,6 @@ export function createInitialState(): AppStateData {
     activeWorkPanelTabId: null,
     workPanelContexts: {},
     workPanelWidth: initialWorkPanelWidth,
-    workPanelFileRequest: null,
     projectSort: initialSidebarPreferences.projectSort,
     messages: [],
     retainedSessionIds: [],

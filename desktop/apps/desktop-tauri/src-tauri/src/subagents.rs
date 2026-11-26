@@ -905,6 +905,8 @@ async fn resolve_provider_config(
         .and_then(|v| v.as_bool())
         .or_else(|| model_config.get("reasoning").and_then(|v| v.as_bool()))
         .unwrap_or(false);
+    let supports_vision =
+        crate::launch::effective_supports_vision(provider, model_id, &model_config);
 
     let mut config = json!({
         "id": provider_id,
@@ -914,6 +916,7 @@ async fn resolve_provider_config(
         "apiKey": secret,
         "apiStyle": crate::launch::effective_api_style(provider, &model_id),
         "supportsReasoning": supports_reasoning,
+        "supportsVision": supports_vision,
         "supportedThinkingLevels": supported_levels,
         "modelConfig": model_config,
     });

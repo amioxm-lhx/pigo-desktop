@@ -423,9 +423,13 @@ export function MessageAttachmentImage({
 export function LinkifiedText({ text }: { text: string }) {
   const { t } = useTranslation();
   const root = useAppStore((s) => s.workspace?.path);
+  const groupRoots = useAppStore((s) => s.projectGroupRoots);
   const openTarget = useOpenPreviewTarget();
   const openFileRef = useOpenChatFileRef();
-  const segments = useMemo(() => splitChatText(text, root), [text, root]);
+  const segments = useMemo(
+    () => splitChatText(text, root, null, groupRoots),
+    [text, root, groupRoots],
+  );
   return (
     <>
       {segments.map((segment, index) =>

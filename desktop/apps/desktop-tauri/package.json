@@ -1,6 +1,6 @@
 {
   "name": "@pi-desktop/desktop",
-  "version": "0.14.9",
+  "version": "0.15.0",
   "desktopName": "pigo-desktop.desktop",
   "private": true,
   "description": "pigo-desktop renderer + Tauri shell (the desktop app)",
@@ -17,12 +17,12 @@
     "app": "pnpm run build && cargo build --release -p pigo-desktop --manifest-path ../../Cargo.toml --features custom-protocol",
     "app:release": "pnpm run app && cp ../desktop-tauri/src-tauri/../../target/release/pigo-desktop.exe ./pigo-desktop.exe"
   },
-  "dependencies": {},
   "devDependencies": {
     "@pi-desktop/i18n": "workspace:*",
     "@pi-desktop/plugin-devkit": "workspace:*",
     "@pi-desktop/shared": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
+    "@tauri-apps/cli": "^2.12.4",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^4.6.0",

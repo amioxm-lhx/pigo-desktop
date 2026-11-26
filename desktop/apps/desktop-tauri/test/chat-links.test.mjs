@@ -53,6 +53,58 @@ test("toWorkspaceRel maps absolute paths under the root and rejects escapes", ()
   assert.equal(toWorkspaceRel("apps/../docs/foo.md", ROOT), "docs/foo.md");
 });
 
+test("toWorkspaceRel keeps a normalized POSIX sibling path absolute", () => {
+  const sibling = "/Users/dev/shared";
+  assert.equal(
+    toWorkspaceRel(`${sibling}/base/../src/./a.ts`, ROOT, null, [sibling]),
+    `${sibling}/src/a.ts`,
+  );
+});
+
+test("toWorkspaceRel keeps a normalized Windows sibling drive path", () => {
+  assert.equal(
+    toWorkspaceRel(
+      "D:\\work\\shared\\base\\..\\src\\a.ts",
+      "C:\\work\\primary",
+      null,
+      ["D:\\work\\shared"],
+    ),
+    "D:/work/shared/src/a.ts",
+  );
+});
+
+test("toWorkspaceRel rejects normalized paths that escape a sibling root", () => {
+  const sibling = "/Users/dev/shared";
+  assert.equal(
+    toWorkspaceRel(`${sibling}/../outside/a.ts`, ROOT, null, [sibling]),
+    null,
+  );
+  assert.equal(
+    toWorkspaceRel("../../outside/a.ts", ROOT, `${sibling}/docs`, [sibling]),
+    null,
+  );
+});
+
+test("toWorkspaceRel matches case only for Windows path semantics", () => {
+  assert.equal(toWorkspaceRel("/Users/dev/Project/src/a.ts", ROOT), null);
+  assert.equal(
+    toWorkspaceRel("d:/WORK/PRIMARY/src/a.ts", "D:/work/primary"),
+    "src/a.ts",
+  );
+  assert.equal(
+    toWorkspaceRel("//SERVER/share/src/a.ts", "//server/share"),
+    "src/a.ts",
+  );
+});
+
+test("toWorkspaceRel resolves dot-relative links from an absolute sibling base", () => {
+  const sibling = "/Users/dev/shared";
+  assert.equal(
+    toWorkspaceRel("./a.ts", ROOT, `${sibling}/docs`, [sibling]),
+    `${sibling}/docs/a.ts`,
+  );
+});
+
 test("toWorkspaceRel resolves ./ and ../ against a markdown file directory", () => {
   assert.equal(
     toWorkspaceRel("./0163.md", ROOT, "docs/adr"),

@@ -147,6 +147,12 @@ export type AppState = {
   createProjectDialogOpen: boolean;
   activeProjectPath?: string;
   projectMeta: Record<string, ProjectMeta>;
+  /**
+   * Absolute roots of the logical project group that contains the visible
+   * workspace. Multi-root projects keep member folders here so the file panel
+   * and chat file links can reach them.
+   */
+  projectGroupRoots: string[];
   /** Kept as a flat map for lightweight consumers (Sidebar). */
   projectCollapsed: Record<string, boolean>;
   projectSort: ProjectSort;
@@ -204,15 +210,7 @@ export type AppState = {
     | "scheduled"
     | "plugins"
     | "settings"
-    | "stocks"
-    | "today"
-    | "pipeline"
-    | "staff"
-    | "leads"
-    | "contents"
-    | "report"
-    | "data"
-    | "arsenal";
+    | "stocks";
   /** Tab ids come from the shared settings index. */
   settingsTab: SettingsTabId;
   /** Pending row anchor (i18n key) to flash after landing on a settings tab. */
@@ -322,6 +320,8 @@ export type AppState = {
     includeArchived?: boolean;
   }) => SessionSummary[];
   getSortedProjects: () => ProjectWorkspace[];
+  /** Re-resolve the visible project group's roots after group edits. */
+  refreshProjectGroupRoots: () => Promise<void>;
   refreshProviders: () => Promise<void>;
   /** Load a provider's model list into the cache (no-op when cached). */
   loadProviderModels: (providerId: string) => Promise<void>;
@@ -387,8 +387,6 @@ export type AppState = {
   /** Runtime-only work panel state owned by each conversation. */
   workPanelContexts: Record<string, WorkPanelContext>;
   workPanelWidth: number;
-  /** Chat-initiated "preview this file" request consumed by the files viewer. */
-  workPanelFileRequest: { path: string; seq: number; mimeType?: string } | null;
   /** Toggle the selected subagent detail. */
   toggleSubagentPanel: (delegationId: string) => void;
   closeSubagentPanel: () => void;
