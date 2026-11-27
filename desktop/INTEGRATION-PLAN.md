@@ -481,7 +481,7 @@ N0 运行方式：
 
 N1 运行方式：
 
-- `pnpm package:mac`：构建 host/sidecar、按需签名后端、生成 `.app`/`.dmg`，并校验 `Contents/Resources/bin` 下的两个后端。
+- `pnpm package:mac`：构建 host/sidecar/pigo CLI、按需签名后端、生成 `.app`/`.dmg`，并校验 `Contents/Resources/bin` 下的后端与 `pigo` CLI。
 - 签名/公证：设置 `APPLE_SIGNING_IDENTITY` 与 `APPLE_ID`/`APPLE_PASSWORD`/`APPLE_TEAM_ID`（或 `APPLE_API_*`）；Tauri 负责公证与 staple，脚本随后执行 `codesign --verify`、`stapler validate`、`spctl`。
 - `pnpm package:win`：在 Windows 主机构建安装包，并校验后端产物与安装包均已生成。
 - 打包后启动冒烟：`PI_E2E_APP_BIN=<app>/Contents/MacOS/pigo-desktop PI_E2E_PACKAGED=1 pnpm test:e2e`，验证打包布局（`Resources/bin`）、sidecar configure 与 staff driver 启动。

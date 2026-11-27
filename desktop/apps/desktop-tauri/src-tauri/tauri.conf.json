@@ -51,7 +51,8 @@
       "minimumSystemVersion": "10.15",
       "files": {
         "Resources/bin/pi-desktop-host-core": "../../../target/release/pi-desktop-host-core",
-        "Resources/bin/pi-go-desktop-agent": "../../../sidecar/build/pi-go-desktop-agent"
+        "Resources/bin/pi-go-desktop-agent": "../../../sidecar/build/pi-go-desktop-agent",
+        "Resources/bin/pigo": "../../../dist/pigo"
       },
       "dmg": {
         "background": "../build/dmg-background.png",

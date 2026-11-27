@@ -21,7 +21,7 @@ disagrees, so a green `check:release-docs` is a precondition, not a substitute.
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `build-macos.sh` | `pnpm package:mac` | Build the Tauri desktop lane's unsigned `pigo-desktop.app` and `.dmg` on macOS. Builds host-core, the Go sidecar and the renderer first, then runs `tauri build`; honors `MAC_ARCH` (must match the host) and `APPLE_SIGNING_IDENTITY` |
+| `build-macos.sh` | `pnpm package:mac` | Build the Tauri desktop lane's unsigned `pigo-desktop.app` and `.dmg` on macOS. Builds host-core, the Go sidecar, the pigo CLI and the renderer first, then runs `tauri build`; honors `MAC_ARCH` (must match the host) and `APPLE_SIGNING_IDENTITY` |
 | `release-macos.sh` | `scripts/release-macos.sh` | Signed and notarized local native macOS release lane. Requires `MAC_SIGNING_IDENTITY` and Apple notarization credentials; local package and distribution lanes remain unsigned when no signing identity is configured. |
 | `staple-macos-release-dmg.sh` | `scripts/staple-macos-release-dmg.sh [release-dir]` | Attach Apple's notarization ticket (`xcrun stapler staple`) to the single DMG a native macOS job produced; run by the Release workflow when `sign_macos` is set |
 | `verify-macos-release.sh` | `scripts/verify-macos-release.sh [release-dir]` | Fail unless the one `PI-Desktop.app` and DMG under the release directory are Developer ID-signed, notarized, and stapled; run by the Release workflow after stapling |
