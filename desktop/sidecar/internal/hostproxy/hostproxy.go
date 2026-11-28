@@ -1,6 +1,6 @@
 // Package hostproxy sends the reverse RPC calls the sidecar makes back to
-// Electron main. Every host capability (tool catalog, tool execution, provider
-// auth) is one host.proxy request; Electron main validates it against its
+// the Tauri shell. Every host capability (tool catalog, tool execution, provider
+// auth) is one host.proxy request; the Tauri shell validates it against its
 // allowlist and forwards it to host-core.
 package hostproxy
 

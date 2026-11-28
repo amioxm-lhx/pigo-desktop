@@ -5,7 +5,7 @@ import (
 	"github.com/smallnest/pigo/desktop/sidecar/internal/protocol"
 )
 
-// eventEmitter streams agent events to Electron main as agent.event
+// eventEmitter streams agent events to the Tauri shell as agent.event
 // notifications.
 type eventEmitter struct {
 	conn *jsonrpc.Conn

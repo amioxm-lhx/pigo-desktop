@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// NewTurnID returns an id for a turn Electron main did not name.
+// NewTurnID returns an id for a turn the Tauri shell did not name.
 func NewTurnID() string { return newID() }
 
 // newID returns a stable identifier for one assistant transcript row.

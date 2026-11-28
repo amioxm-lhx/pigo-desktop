@@ -1,10 +1,10 @@
 /**
  * Tauri shell bridge — installs `window.piDesktop` on top of Tauri's
  * invoke/event surface so the renderer runs unmodified under the
- * `apps/desktop-tauri` shell. No-op under Electron (the preload already
- * exposed the real bridge; `__TAURI_INTERNALS__` only exists under wry).
+ * `apps/desktop-tauri` shell. No-op when `__TAURI_INTERNALS__` is absent
+ * (plain browser or test environment).
  *
- * Channel contract is byte-identical to `electron/preload/index.ts`:
+ * Channel contract:
  * - invoke resolves with the shared `Result` envelope (never rejects)
  * - on returns a synchronous unlisten function
  * - channels/platform/locale are available before first paint
@@ -89,16 +89,15 @@ export function installTauriBridge(): void {
   const events = tauriApi.event;
   if (!core || !events) return;
 
-  // Electron shows no native context menu on any platform; WebView2 ships a
-  // default one (back/forward/reload/print). Suppress it for parity — the
-  // app's own menus cover those actions.
+  // WebView2 ships a native context menu by default (back/forward/reload/
+  // print). Suppress it — the app's own menus cover those actions.
   document.addEventListener("contextmenu", (event) => event.preventDefault());
 
   // ── events: one tauri listener per channel, sync fan-out to consumers ──
   //
-  // Electron unsubscribed synchronously. Tauri's `listen` resolves to the
-  // unlisten handle, so it has to be stored when it resolves; treating that
-  // promise as fire-and-forget left a live OS listener behind on every full
+  // Tauri's `listen` resolves to the unlisten handle, so it has to be stored
+  // when it resolves; treating that promise as fire-and-forget left a live OS
+  // listener behind on every full
   // unsubscribe (StrictMode remounts included). Each remount then added another
   // listener, and every agent event was applied once per stale listener — a
   // streaming answer grew duplicated tokens.

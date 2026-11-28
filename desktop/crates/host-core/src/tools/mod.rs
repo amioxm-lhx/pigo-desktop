@@ -953,7 +953,7 @@ fn count_lines_fast(path: &Path) -> std::io::Result<usize> {
 }
 
 /// Tools host-core gates but does not run itself: the plugin bridge and the
-/// user's MCP servers both live in Electron main, so both are forwarded over
+/// user's MCP servers both live in the Tauri shell, so both are forwarded over
 /// `plugins.execute` instead of being executed here.
 ///
 /// `mcp_` is treated exactly like `plugin_` for risk and read-only-mode

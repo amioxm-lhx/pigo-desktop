@@ -1,5 +1,5 @@
 // Must run before anything reads `window.piDesktop` (platform is needed
-// before first paint); it is a no-op under the Electron shell.
+// before first paint); it is a no-op when Tauri internals are absent.
 import "./tauri-bridge";
 import React from "react";
 import ReactDOM from "react-dom/client";

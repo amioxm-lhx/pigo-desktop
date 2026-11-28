@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::db::{ms_to_ts, now_ms, ts_to_ms, Database};
 use crate::sessions;
 
-/// Wire format matches the legacy Electron `scheduled-tasks.json` records so
+/// Wire format matches the legacy desktop `scheduled-tasks.json` records so
 /// the renderer keeps working unchanged (camelCase, RFC3339 timestamps).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -257,7 +257,7 @@ pub fn delete_task(db: &Database, id: &str) -> Result<bool> {
     Ok(n > 0)
 }
 
-/// One-shot import from the legacy Electron JSON store. Existing ids are
+/// One-shot import from the legacy desktop JSON store. Existing ids are
 /// left untouched, making re-imports a no-op. Returns the imported count.
 pub fn import_tasks(db: &Database, tasks: &[Value]) -> Result<usize> {
     let conn = db.conn();

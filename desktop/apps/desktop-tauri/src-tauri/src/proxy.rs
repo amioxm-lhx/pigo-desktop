@@ -1,5 +1,5 @@
 //! Pure proxy channels: renderer payload goes to the backend verbatim.
-//! Extracted from the Electron `ipc/` domain files — every entry here was a
+//! Extracted from the legacy `ipc/` domain files — every entry here was a
 //! `handle(IPC.invoke.x, (input) => backend.call("method", input))` one-liner.
 
 /// (invoke channel, backend label, backend method)

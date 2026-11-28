@@ -75,7 +75,7 @@ enum StdinEvent {
 
 /// Best-effort JSON-RPC id from a possibly truncated NDJSON prefix.
 ///
-/// Electron matches host replies by id. A `LIMIT_EXCEEDED` reply with a null
+/// The Tauri shell matches host replies by id. A `LIMIT_EXCEEDED` reply with a null
 /// id is treated as a notification and the caller waits out the 130 s deadline.
 fn peek_jsonrpc_id(prefix: &str) -> Value {
     let window = prefix.get(..prefix.len().min(2048)).unwrap_or(prefix);
@@ -296,8 +296,8 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
     let (writer_done_tx, mut writer_done_rx) = oneshot::channel::<Option<String>>();
     let _writer = spawn_stdout_writer(rx, writer_done_tx)
         .map_err(|error| anyhow!("host stdout writer unavailable: {error}"))?;
-    // Electron's RegisterHotKey cannot claim Windows' Alt+Space system-menu
-    // chord. Keep the native fallback beside the host transport so it remains
+    // RegisterHotKey cannot claim Windows' Alt+Space system-menu chord, so
+    // keep the native fallback beside the host transport where it remains
     // active even when PI-Desktop is unfocused.
     crate::keyboard::start(tx.clone());
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<StdinEvent>();
@@ -981,7 +981,7 @@ async fn cancel_pending_permission(state: &Arc<Mutex<AppState>>, p: &ToolsExecut
     st.cancel_pending_permission(&p.session_id, &p.tool_call_id)
 }
 
-/// Dispatch a `plugin_*` tool to the desktop runner (Electron main), which
+/// Dispatch a `plugin_*` tool to the desktop runner (the Tauri shell), which
 /// executes the plugin JS and answers via `plugins.resolveExecution`.
 async fn execute_plugin_tool(
     state: &Arc<Mutex<AppState>>,
@@ -2177,7 +2177,7 @@ async fn handle_request(
             Ok(json!({ "ok": true, "imported": imported, "skipped": !imported }))
         }
 
-        // Plugin sessions are a separate host-owned domain. Electron main is
+        // Plugin sessions are a separate host-owned domain. The Tauri shell is
         // the only caller that can supply pluginId; the plugin process never
         // receives a generic host RPC handle or SQLite access.
         "plugin.session.import" => {

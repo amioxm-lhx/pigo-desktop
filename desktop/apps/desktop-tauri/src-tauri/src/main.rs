@@ -1,6 +1,6 @@
-//! pigo-desktop Tauri shell entry. Replaces the Electron main
-//! process: window + renderer host, backend process supervision, channel
-//! router, native surface. See ../README.md for the porting map.
+//! pigo-desktop Tauri shell entry: window + renderer host, backend process
+//! supervision, channel router, native surface. See ../README.md for the
+//! porting map.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -109,7 +109,7 @@ fn main() {
         host,
         sidecar,
         viewing_session: std::sync::Mutex::new(None),
-        // Electron default (index.ts): the first close asks tray vs quit.
+        // Default close behavior: the first close asks tray vs quit.
         close_behavior: std::sync::Mutex::new("ask".to_string()),
         active_turns: std::sync::Mutex::new(std::collections::HashMap::new()),
         active_executions: std::sync::Mutex::new(std::collections::HashMap::new()),

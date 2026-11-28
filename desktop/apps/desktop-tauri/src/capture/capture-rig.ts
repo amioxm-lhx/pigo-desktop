@@ -1,5 +1,5 @@
 /**
- * Capture-rig fixtures for the screenshot suite (electron/main, driven by
+ * Capture-rig fixtures for the screenshot suite (driven by
  * `PI_DESKTOP_CAPTURE=1`). Nothing here ships on the production code path:
  * `renderer-api.ts` only `import()`s this module the first time a fixture
  * method is called while `window.__PI_CAPTURE__` is set.
@@ -121,7 +121,7 @@ export function installCaptureRig(): CaptureRig {
         ["user", "启动报错了，说找不到 host 二进制"],
         [
           "assistant",
-          "这是因为 Rust 侧还没编译。运行 `cargo build -p pi-desktop-host-core`，产物会出现在 `target/debug/` 下，Electron 主进程会自动拾取。",
+          "这是因为 Rust 侧还没编译。运行 `cargo build -p pi-desktop-host-core`，产物会出现在 `target/debug/` 下，Tauri 壳会自动拾取。",
         ],
         ["user", "编译通过了，界面也起来了"],
         [
@@ -1017,7 +1017,7 @@ export function installCaptureRig(): CaptureRig {
     },
     ensureVisualFixtures: async () => {
       // Destructive fixture seeding is capture-rig only; the rig sets
-      // __PI_CAPTURE__ before invoking (see electron/main capture suite).
+      // __PI_CAPTURE__ before invoking (see the screenshot suite).
       if (!window.__PI_CAPTURE__) return;
       // Optical hero title length: short folder basenames under-ink vs Codex gold.
       const ws = useAppStore.getState().workspace;

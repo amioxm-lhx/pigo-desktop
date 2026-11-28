@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 // Renderer-sized copies of the brand marks. The 1024px masters in build/ are
-// installer icons for electron-builder; BrandLogo never renders above 64px.
+// app/installer icons for the Tauri bundler; BrandLogo never renders above 64px.
 import brandLogoUrlLight from "../assets/brand/logo-light.png";
 import brandLogoUrlDark from "../assets/brand/logo-dark.png";
 

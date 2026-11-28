@@ -4,7 +4,7 @@
  * A selection is stored as a CSS `font-family` stack string in
  * `AppSettings.fontFamily`. Bundled families are open-licensed
  * (SIL OFL 1.1) and shipped with the app; system families are enumerated
- * by Electron main. Every stack keeps CJK fallbacks so Chinese text stays
+ * by the Tauri shell. Every stack keeps CJK fallbacks so Chinese text stays
  * readable when the selected family has no CJK glyphs.
  */
 /**
@@ -123,7 +123,7 @@ export function buildFontOptions(
 let cachedSystemFonts: string[] | null = null;
 let pendingSystemFonts: Promise<string[]> | null = null;
 
-/** Installed system font families, fetched once per process via Electron main. */
+/** Installed system font families, fetched once per process via the Tauri shell. */
 export async function loadSystemFonts(): Promise<string[]> {
   if (cachedSystemFonts) return cachedSystemFonts;
   pendingSystemFonts ??= import("./api")

@@ -1,5 +1,5 @@
-//! Backend notification dispatch — the Electron main's event fan-out rules,
-//! ported: sidecar `agent.event` → renderer transcript + durable message
+//! Backend notification dispatch — the shell's event fan-out rules:
+//! sidecar `agent.event` → renderer transcript + durable message
 //! persistence; host `permissions.request` → renderer approval prompt;
 //! `plugins.execute` → the Node plugin runtime; everything else → forwarded
 //! to the sidecar as `host.notification`.
@@ -83,17 +83,6 @@ async fn handle_agent_event(app: &tauri::AppHandle, state: &Arc<AppState>, envel
     if envelope.get("scope").and_then(|v| v.as_str()) == Some("side") {
         return;
     }
-    // Staff step turns await their own events through the resident driver.
-    // Terminal events are handed over only after the turn is settled below:
-    // the next step's beginTurn would otherwise race session.endTurn and be
-    // refused as busy.
-    let terminal = envelope
-        .get("event")
-        .and_then(|e| e.get("type"))
-        .and_then(|v| v.as_str())
-        .map(|event| matches!(event, "agent_end" | "error"))
-        .unwrap_or(false);
-
     let session_id = envelope.get("sessionId").and_then(|v| v.as_str());
     let turn_id = envelope.get("turnId").and_then(|v| v.as_str());
     let parent_tool_call_id = envelope.get("parentToolCallId").and_then(|v| v.as_str());
@@ -336,7 +325,7 @@ async fn handle_agent_event(app: &tauri::AppHandle, state: &Arc<AppState>, envel
 }
 
 /// Wire the sidecar's reverse channel (`host.proxy`): whitelist, serve the
-/// shell-local BrowserPreview, reject the remaining Electron-only local tools,
+/// shell-local BrowserPreview, reject the remaining unported local tools,
 /// and forward the rest to host-core.
 pub fn install_sidecar_proxy(app: tauri::AppHandle, state: &Arc<AppState>) {
     let state = state.clone();

@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 
 /// Directory holding the plugins this application build ships, if any.
 ///
-/// Electron resolves the packaged location and passes it down, because only it
-/// knows whether the app is running from `resources/` or a source checkout.
+/// The Tauri shell resolves the packaged location and passes it down, because
+/// only it knows whether the app is running from `resources/` or a source
+/// checkout.
 fn builtin_plugins_dir() -> Option<PathBuf> {
     let raw = std::env::var("PI_DESKTOP_BUILTIN_PLUGINS_DIR").ok()?;
     let path = PathBuf::from(raw.trim());

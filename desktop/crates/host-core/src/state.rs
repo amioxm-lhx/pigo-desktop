@@ -44,7 +44,7 @@ pub struct AppState {
     /// session_id -> toolName grants
     pub session_grants: HashMap<String, Vec<String>>,
     /// executionId -> responder for plugin tool dispatches awaiting the
-    /// desktop runner (Electron main executes the plugin JS and resolves).
+    /// desktop runner (the Tauri shell executes the plugin JS and resolves).
     pub plugin_execs: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
     /// Rolling plugin session API brakes. These are intentionally process-local;
     /// a restart is already a natural rate-window boundary.

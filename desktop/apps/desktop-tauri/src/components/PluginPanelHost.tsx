@@ -13,10 +13,9 @@ import { useAppStore } from "../stores/app-store";
 /**
  * Detached `ui.panel` surface.
  *
- * Electron opened a real window per plugin panel. The Tauri shell draws the
- * window chrome inside the renderer and hosts the plugin page in an iframe
- * served by the loopback plugin-surface service; the page gets the same
- * `window.pluginBridge` it would have in a detached window.
+ * The Tauri shell draws the window chrome inside the renderer and hosts the
+ * plugin page in an iframe served by the loopback plugin-surface service; the
+ * page gets the same `window.pluginBridge` it would have in a detached window.
  */
 export function PluginPanelHost() {
   const { t } = useTranslation();

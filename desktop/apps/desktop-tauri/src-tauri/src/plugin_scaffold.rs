@@ -1,9 +1,9 @@
 //! Plugin templates for the Plugins page (spec 07-plugins/10 §3).
 //!
-//! The Electron build called `@pi-desktop/plugin-devkit`'s `scaffold()` from
-//! the main process. The Tauri shell cannot import that TypeScript package, so
-//! the four official templates are generated here, byte-compatible in shape:
-//! the same ids, the same files, and the same manifest contributions.
+//! The `@pi-desktop/plugin-devkit` `scaffold()` helper is a TypeScript package
+//! the Tauri shell cannot import, so the four official templates are generated
+//! here, byte-compatible in shape: the same ids, the same files, and the same
+//! manifest contributions.
 //!
 //! Scaffolding is create-only: it refuses a non-empty directory, because
 //! silently merging into existing sources is how people lose work.

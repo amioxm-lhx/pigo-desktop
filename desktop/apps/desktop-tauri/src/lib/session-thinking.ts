@@ -48,7 +48,7 @@ export function providerThinkingLevels(
 /**
  * Prefer a pinned session's enriched capabilities only when they actually
  * expose a thinking menu. Empty or `supportsReasoning: false` snapshots —
- * including unpinned sessions that Electron still degraded to `off` — must
+ * including unpinned sessions whose snapshot degrades to `off` — must
  * not hide the selected model's catalog/binding levels.
  */
 export function resolveComposerThinkingProvider<T extends ThinkingProviderLike>({

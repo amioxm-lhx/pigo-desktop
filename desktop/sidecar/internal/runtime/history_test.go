@@ -40,7 +40,7 @@ func TestHistoryRestoresTranscriptAndDropsCurrentPrompt(t *testing.T) {
 		// Failed assistant rows and subagent rows never enter the parent context.
 		{ID: "aerr", Role: "assistant", Content: "boom", Status: "error", CreatedAt: "2026-09-15T10:00:03Z"},
 		{ID: "sub", Role: "tool", Content: "subagent result", ToolCallID: "call-2", ToolName: "Read", ParentToolCallID: "parent-1", CreatedAt: "2026-09-15T10:00:04Z"},
-		// Electron main persists the current prompt row last.
+		// The Tauri shell persists the current prompt row last.
 		{ID: "u2", Role: "user", Content: "next", CreatedAt: "2026-09-15T10:00:05Z"},
 	}}
 

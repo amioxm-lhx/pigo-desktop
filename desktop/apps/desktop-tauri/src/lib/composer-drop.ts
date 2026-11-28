@@ -27,9 +27,9 @@ export function hasComposerFileDrag(data: DataTransfer): boolean {
 }
 
 /**
- * Return real dropped items in OS order. Electron's preload resolves the
- * source path; ordinary files can still be saved from their bytes when a
- * non-Electron browser/test surface has no path bridge.
+ * Return real dropped items in OS order. The path resolver provides the source
+ * path; ordinary files can still be saved from their bytes when a plain
+ * browser/test surface has no path bridge.
  */
 export function composerDropItems(
   data: DataTransfer,

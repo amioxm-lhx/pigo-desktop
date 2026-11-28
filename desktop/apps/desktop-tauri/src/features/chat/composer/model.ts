@@ -116,7 +116,7 @@ export function thinkingLevelForProvider(
 /**
  * Project the selected catalog model onto a provider for draft sessions.
  *
- * Persisted sessions receive these exact capabilities from Electron main.
+ * Persisted sessions receive these exact capabilities from the Tauri shell.
  * Before the first message creates a session, the provider row only describes
  * its default model, so use the selected catalog record and exact model
  * binding when one is available.
