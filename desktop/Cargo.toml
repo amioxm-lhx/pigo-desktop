@@ -14,6 +14,17 @@ version = "0.15.0"
 # one developer machine and made a macOS build impossible. The official plugins
 # (dialog / opener / notification / single-instance) resolve from crates.io to
 # the same `tauri` sources, so the graph still contains a single `tauri` crate.
+# Stock ureq 2.x only configures HTTPS for the `ureq::get` shortcut calls when
+# the rustls-backed `tls` feature is on. With just `native-tls` (what the shell
+# enables) every https:// request fails at runtime with "cannot make HTTPS
+# request because no TLS backend is configured" — that is why the macOS bundle
+# could not reach the stock-data API while the Windows build could: the Windows
+# lane builds against the vendored copy below, which adds the missing fallback
+# to the OS TLS stack (Schannel there, Security.framework here). Patch it for
+# every platform so both lanes behave the same.
+[patch.crates-io]
+ureq = { path = ".vendor/ureq" }
+
 [profile.release]
 codegen-units = 1
 lto = true

@@ -29,15 +29,17 @@ fn workspace_root() -> PathBuf {
         .join("..")
 }
 
-/// Locate a backend binary that ships inside the installed application.
+/// Locate a binary that ships inside the installed application.
 ///
-/// The macOS bundle ships both backends at `<App>.app/Contents/Resources/bin`
-/// (`bundle.macOS.files`). Windows ships the same files under `bin/` next to
-/// `pigo-desktop.exe` (see `tauri.windows.conf.json`). A build that used Tauri
-/// external binaries keeps them directly next to the main executable, so that
-/// layout is probed too. In a source checkout none of these exist and
-/// resolution falls through to the workspace paths, preserving development.
-fn packaged_binary(name: &str) -> Option<PathBuf> {
+/// The macOS bundle ships the backends and the `pigo` CLI at
+/// `<App>.app/Contents/Resources/bin` (`bundle.macOS.files`). Windows ships the
+/// same files under `bin/` next to `pigo-desktop.exe`, except the CLI which the
+/// installer drops next to the executable (see `tauri.windows.conf.json`). A
+/// build that used Tauri external binaries keeps them directly next to the main
+/// executable, so that layout is probed too. In a source checkout none of these
+/// exist and resolution falls through to the workspace paths, preserving
+/// development.
+pub(crate) fn packaged_binary(name: &str) -> Option<PathBuf> {
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let mut candidates = Vec::new();
     if let Some(contents) = exe_dir.parent() {

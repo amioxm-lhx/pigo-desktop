@@ -773,8 +773,9 @@ fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Candidate order: explicit setting, the app's own directory (a portable
-/// install then works with no setup), then PATH.
+/// Candidate order: explicit setting, the installed app's own directories
+/// (`Contents/Resources/bin` on macOS, the executable's folder on Windows — a
+/// portable install then works with no setup), then PATH.
 fn resolve_binary(settings: &ChannelSettings) -> Option<(PathBuf, BinarySource)> {
     let explicit = settings.binary_path.trim();
     if !explicit.is_empty() {
@@ -783,13 +784,8 @@ fn resolve_binary(settings: &ChannelSettings) -> Option<(PathBuf, BinarySource)>
             return Some((path, BinarySource::Settings));
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let candidate = dir.join(executable_name());
-            if candidate.is_file() {
-                return Some((candidate, BinarySource::App));
-            }
-        }
+    if let Some(candidate) = crate::boot::packaged_binary(executable_name()) {
+        return Some((candidate, BinarySource::App));
     }
     let path_var = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path_var) {

@@ -30,11 +30,11 @@
 #   TAURI_CLI                 Override the Tauri CLI invocation, e.g.
 #                             TAURI_CLI="pnpm dlx @tauri-apps/cli@^2".
 #
-# Both backends are copied into Contents/Resources/bin by bundle.macOS.files.
-# The Tauri bundler does not add those files to its own signing list, so this
-# lane signs them before bundling: the bundler copies the signed Mach-O files
-# and then seals them with the app signature. Without that step notarization
-# rejects the unsigned nested executables.
+# Both backends and the pigo CLI are copied into Contents/Resources/bin by
+# bundle.macOS.files. The Tauri bundler does not add those files to its own
+# signing list, so this lane signs them before bundling: the bundler copies the
+# signed Mach-O files and then seals them with the app signature. Without that
+# step notarization rejects the unsigned nested executables.
 #
 set -euo pipefail
 
@@ -89,13 +89,31 @@ pnpm build:host
 step "Building the Go agent sidecar"
 pnpm build:agent
 
+# The desktop shell spawns the standalone Go CLI for the remote-control channel
+# (`pigo im serve`); remote_channel.rs resolves it from the installed bundle and
+# bundle.macOS.files ships dist/pigo into Contents/Resources/bin. Build it on
+# every run — Go's build cache makes this quick, and shipping a stale CLI is the
+# worse failure.
+step "Building the pigo CLI"
+pigo_bin="$root/dist/pigo"
+mkdir -p "$(dirname "$pigo_bin")"
+(
+  cd "$root/.."
+  pigo_version="$(git describe --tags --always --dirty 2>/dev/null || printf 'dev')"
+  pigo_commit="$(git rev-parse --short HEAD 2>/dev/null || printf 'none')"
+  pigo_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  CGO_ENABLED=0 go build -trimpath \
+    -ldflags "-s -w -X main.version=$pigo_version -X main.commit=$pigo_commit -X main.date=$pigo_date" \
+    -o "$pigo_bin" ./cmd/pigo
+)
+
 # --- renderer --------------------------------------------------------------
 step "Building the renderer and workspace packages"
 pnpm build:js
 
 host_bin="target/release/pi-desktop-host-core"
 agent_bin="sidecar/build/pi-go-desktop-agent"
-for bin in "$host_bin" "$agent_bin"; do
+for bin in "$host_bin" "$agent_bin" "$pigo_bin"; do
   [ -f "$bin" ] || die "expected backend binary was not produced: $bin"
   [ -x "$bin" ] || die "backend binary is not executable: $bin"
 done
@@ -105,7 +123,7 @@ done
 # validates every Mach-O in the bundle.
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
   step "Signing backend binaries"
-  for bin in "$host_bin" "$agent_bin"; do
+  for bin in "$host_bin" "$agent_bin" "$pigo_bin"; do
     codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$bin"
     codesign --verify --strict --verbose=2 "$bin"
   done
@@ -132,7 +150,7 @@ step "Verifying the bundled backends"
 app_bundle="$(find target/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit 2>/dev/null || true)"
 [ -n "$app_bundle" ] || die "the bundler did not produce a .app"
 
-for bin in pi-desktop-host-core pi-go-desktop-agent; do
+for bin in pi-desktop-host-core pi-go-desktop-agent pigo; do
   binary="$app_bundle/Contents/Resources/bin/$bin"
   [ -x "$binary" ] || die "backend binary missing from the bundle: $binary"
   if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
