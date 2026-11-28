@@ -141,7 +141,7 @@ Tauri `launch.rs` 发给 sidecar 的字段：
 
 - ✅ 通用 `openai` / `anthropic` / `responses` 驱动可用；Tauri 的 API-key provider 可以走通。
 - ❌ `provider.resolveAuth` **不在 Tauri 的 `HOST_PROXY_ALLOWED` 16 项里**。当前 sidecar 在 `authKind=oauth` 时会调用它，结果会被 host.proxy 拒绝；OAuth 供应商在 Tauri phase 1 本来也是 `PROVIDER_NOT_BOUND`。
-- ❌ 自定义 headers：Tauri launch 不传 headers；完整 Electron/phase-2 需要 pigo provider 层支持 headers。
+- ❌ 自定义 headers：Tauri launch 不传 headers；完整实现/phase-2 需要 pigo provider 层支持 headers。
 - ❌ models.dev 元数据/thinking level：Tauri phase-1 使用 generic model config，shell 侧待 phase 2；不是 sidecar 单独能补的。
 
 ### 3.6 附件
@@ -255,7 +255,7 @@ Tauri `agent_prompt` 会构造两份数据：
 | **M1 契约对齐** | stop 返回、steer、attachments、project source、host.proxy allowlist、delta 帧、status 占位 | M0 | Tauri prompt/steer/stop/abort 行为与共享类型一致；图片 prompt 可用 |
 | **M2 交互能力** | asktool、plan/goal、planning_state、prompt skills/增强 | M1 | 计划审批、asktool 卡片、模式切换端到端通过 |
 | **M3 可靠性/压缩** | 错误分类/重试/activity、自动 compaction、appendCompaction、turnId/dispose | M1 | 长会话可压缩；provider 429/超时可重试；UI activity 正确 |
-| **M4 桌面 phase-2** | 子代理、插件/MCP、浏览器、队列/RACP、outbox/导入器等 | M2/M3 + Tauri 壳 phase-2 | 与 Electron 原功能对齐 |
+| **M4 桌面 phase-2** | 子代理、插件/MCP、浏览器、队列/RACP、outbox/导入器等 | M2/M3 + Tauri 壳 phase-2 | 与旧版原功能对齐 |
 | **M5 Provider 生态** | OAuth、headers、models.dev、thinking、自定义 provider | M3 + Tauri 壳 + pigo provider 层改造 | vendor 账号与自定义 endpoint 可用 |
 | **M6 打包与验收** | macOS/Windows 构建、E2E、许可证、发布 | M1–M5 | 安装包可启动；E2E 矩阵通过 |
 

@@ -1666,7 +1666,7 @@ pub fn append_message(
     let message = crate::session_collaboration::prepare_append(db, session_id, message, turn_id)?;
     let session_created = ensure_session_for_append(db, session_id)?;
     let (record, text) = ui_to_record(&message);
-    // Electron may replay an outbox entry after a host restart. Message ids
+    // The Tauri shell may replay an outbox entry after a host restart. Message ids
     // are globally unique, so an existing row is already the durable result.
     // A steering input reserves its preceding streaming assistant's position;
     // only a terminal assistant snapshot may replace that provisional row.
@@ -2066,12 +2066,11 @@ pub struct TruncateFromResult {
 
 /// Cut the live transcript at a named message (or a count) under the RPC lock.
 ///
-/// Regenerating from Electron used to ship the kept prefix back through
-/// `session.replaceMessages`. That JSON-RPC line is one NDJSON record, so an
-/// 80 MB transcript both exceeds the 64 MiB stdin cap and races the 130 s
-/// client deadline. This call reads, archives the discarded tail, and rewrites
-/// the prefix inside host-core. No transcript snapshot crosses the process
-/// boundary.
+/// Shipping the kept prefix back through `session.replaceMessages` would make
+/// one NDJSON record, so an 80 MB transcript both exceeds the 64 MiB stdin cap
+/// and races the 130 s client deadline. This call reads, archives the
+/// discarded tail, and rewrites the prefix inside host-core. No transcript
+/// snapshot crosses the process boundary.
 pub fn truncate_from(
     db: &Database,
     session_id: &str,
@@ -2149,8 +2148,8 @@ fn abort_running_turn(db: &Database, session_id: &str) -> Result<Option<String>>
     Ok(Some(turn_id))
 }
 
-/// Archive the discarded regenerate tail the way Electron main used to, but
-/// without copying the branch across the JSON-RPC pipe.
+/// Archive the discarded regenerate tail without copying the branch across the
+/// JSON-RPC pipe.
 fn archive_discarded_regenerate_branch(
     db: &Database,
     session_id: &str,
@@ -3833,7 +3832,7 @@ mod tests {
             session_message: None,
         };
         append_message(&db, &session.id, &tool, None).unwrap();
-        // Host recovery may replay the Electron persistence outbox; a message
+        // Host recovery may replay the shell's persistence outbox; a message
         // id must make that replay a no-op.
         append_message(&db, &session.id, &tool, None).unwrap();
 

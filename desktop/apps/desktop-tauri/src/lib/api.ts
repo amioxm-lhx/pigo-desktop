@@ -415,7 +415,7 @@ export const api = {
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
   testNetworkProxy: (settings: unknown) =>
     invoke<{ ok: boolean; error?: string }>(IPC.invoke.networkProxyTest, settings),
-  /** Installed system font families (Electron main, cached briefly). */
+  /** Installed system font families (the Tauri shell, cached briefly). */
   listSystemFonts: () => invoke<string[]>(IPC.invoke.systemFontsList),
   listCommandShells: () =>
     invoke<CommandShellCatalog>(IPC.invoke.commandShellList),

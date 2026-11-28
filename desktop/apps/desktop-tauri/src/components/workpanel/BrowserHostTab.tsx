@@ -29,9 +29,8 @@ function errorMessage(error: unknown): string {
 /**
  * Host-owned browser chrome for the native guest (`browser.rs`).
  *
- * Plugin chrome in the Electron build was itself a plugin view layered over a
- * `WebContentsView`. This port has no bundled `pi.browser` plugin, so the shell
- * draws the address bar and positions the guest inside the surface below it.
+ * This port has no bundled `pi.browser` plugin, so the shell draws the address
+ * bar and positions the guest inside the surface below it.
  * The guest is a child webview, which means it paints above the renderer: the
  * empty surface is only a rect carrier and every chrome control stays outside
  * it.

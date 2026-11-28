@@ -25,10 +25,10 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub host: Arc<RpcClient>,
     pub sidecar: Arc<RpcClient>,
-    /// Session whose notifications the user is currently reading (mirrors the
-    /// Electron main's `notificationViewingSessionId`).
+    /// Session whose notifications the user is currently reading
+    /// (`notificationViewingSessionId`).
     pub viewing_session: std::sync::Mutex<Option<String>>,
-    /// Close behavior: "ask" | "tray" | "quit" — Electron default is "ask".
+    /// Close behavior: "ask" | "tray" | "quit" — default is "ask".
     pub close_behavior: std::sync::Mutex<String>,
     /// sessionId → durable turnId for turns handed to the sidecar; drives
     /// abort bookkeeping and session.endTurn on teardown.
@@ -39,7 +39,7 @@ pub struct AppState {
     /// tool_end to persist the durable tool row.
     pub active_tools: std::sync::Mutex<std::collections::HashMap<(String, String), ActiveTool>>,
     /// Composer picker tokens → picked absolute paths (two-step pick/import
-    /// handshake, mirroring Electron's composer-picker.ts).
+    /// handshake).
     pub composer_tokens: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
     /// models.dev metadata (ADR 0134).
     pub catalog: Arc<Catalog>,

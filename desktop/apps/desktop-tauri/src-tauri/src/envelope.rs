@@ -19,8 +19,8 @@ pub fn err(code: &str, message: impl Into<String>) -> Value {
     json!({ "ok": false, "error": { "code": code, "message": message.into() } })
 }
 
-/// Phase-2 marker: the Electron main implements this channel, the Tauri shell
-/// does not yet. The renderer renders the error inline instead of crashing.
+/// Phase-2 marker: this channel is not implemented in the Tauri shell yet.
+/// The renderer renders the error inline instead of crashing.
 pub fn not_implemented(channel: &str) -> Value {
     err(
         NOT_IMPLEMENTED,
@@ -30,7 +30,7 @@ pub fn not_implemented(channel: &str) -> Value {
 
 /// Map a backend RPC failure to the envelope error. Remote errors keep the
 /// backend's `errorCode` (it lives in `data.errorCode`, matching what the
-/// Electron `wrap()` helper extracted from thrown errors); transport failures
+/// legacy `wrap()` helper extracted from thrown errors); transport failures
 /// become HOST_UNAVAILABLE / AGENT_UNAVAILABLE so the renderer can offer a
 /// reconnect affordance.
 pub fn envelope_from_rpc(label: &str, error: &RpcError) -> Value {

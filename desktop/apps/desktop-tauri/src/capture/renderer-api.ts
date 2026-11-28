@@ -1,6 +1,6 @@
 /**
  * `window.__PI_DESKTOP__`: the tiny renderer automation surface used by the
- * capture suite (electron/main) and the e2e plan runner (scripts/e2e-plan-ui).
+ * capture suite and the e2e plan runner (scripts/e2e-plan-ui).
  *
  * Only the navigation/toast shims are installed unconditionally. The
  * screenshot fixtures (seed* methods, `api.*` monkey-patches) live in

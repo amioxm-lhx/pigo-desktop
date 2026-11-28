@@ -1,7 +1,6 @@
-//! Resident tray + window close behavior, ported from Electron
-//! `bootstrap/app-lifecycle.ts` (D216) and the frameless close interceptor in
-//! `bootstrap/window.ts`: the tray always exists, left click restores, menu
-//! is Open/Quit, and the first close goes through ask/tray/quit.
+//! Resident tray + window close behavior (D216): the tray always exists, left
+//! click restores, menu is Open/Quit, and the first close goes through
+//! ask/tray/quit.
 
 use std::sync::Arc;
 
@@ -12,8 +11,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::state::{AppState, APP_NAME};
 
-/// Static tray/close strings, resolved by system locale like Electron's
-/// `app.getLocale()` path (zh-CN catalog; English fallback).
+/// Static tray/close strings, resolved by system locale
+/// (zh-CN catalog; English fallback).
 struct TrayStrings {
     open: &'static str,
     quit: &'static str,
@@ -61,9 +60,9 @@ pub fn restore_main_window(app: &AppHandle) {
     }
 }
 
-/// Create the resident tray icon (id: `main-tray`). The Electron build also
-/// keeps it alive on every platform, so creating it at boot (not at first
-/// close) matches the D216 semantics.
+/// Create the resident tray icon (id: `main-tray`). It stays alive on every
+/// platform, so creating it at boot (not at first close) matches the D216
+/// semantics.
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let strings = tray_strings();
     let open = MenuItem::with_id(app, "tray-open", strings.open, true, None::<&str>)?;
@@ -86,7 +85,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            // Left click restores the window, like Electron. macOS reports
+            // Left click restores the window. macOS reports
             // both the press and the release; only the release restores so one
             // physical click cannot restore twice.
             if let tauri::tray::TrayIconEvent::Click {

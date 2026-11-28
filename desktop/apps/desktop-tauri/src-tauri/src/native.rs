@@ -1,5 +1,5 @@
-//! Native surface that used to be Electron APIs: window chrome controls,
-//! native dialogs, system notifications, shell open/reveal, devtools.
+//! Native surface: window chrome controls, native dialogs, system notifications,
+//! shell open/reveal, devtools.
 
 use serde_json::{json, Value};
 use tauri::Manager;

@@ -1,12 +1,12 @@
 // Package protocol names the frozen methods and payload shapes shared with the
-// Pi Desktop Electron main process. The wire contract is the one the existing
+// Pi Desktop Tauri shell. The wire contract is the one the existing
 // Node sidecar and the pi-go sidecar speak; the pigo sidecar must stay
 // interchangeable with them.
 package protocol
 
 import "encoding/json"
 
-// Inbound methods: Electron main calls the sidecar.
+// Inbound methods: the Tauri shell calls the sidecar.
 const (
 	MethodSidecarConfigure = "sidecar.configure"
 	MethodSidecarHealth    = "sidecar.health"
@@ -40,12 +40,12 @@ const (
 	MethodAgentDream = "agent.dream"
 )
 
-// Outbound methods: the sidecar calls Electron main.
+// Outbound methods: the sidecar calls the Tauri shell.
 const (
-	// MethodHostProxy forwards one host method to Electron main. Its params are
+	// MethodHostProxy forwards one host method to the Tauri shell. Its params are
 	// {"method": string, "params": object}.
 	MethodHostProxy = "host.proxy"
-	// MethodAgentEvent streams one AgentEventEnvelope to Electron main.
+	// MethodAgentEvent streams one AgentEventEnvelope to the Tauri shell.
 	MethodAgentEvent = "agent.event"
 )
 
@@ -220,7 +220,7 @@ type PluginCompleteMessage struct {
 	Content string `json:"content"`
 }
 
-// PluginSkill is one catalog entry Electron main resolved from the user's and
+// PluginSkill is one catalog entry the Tauri shell resolved from the user's and
 // plugins' skill documents. The body is loaded on demand through the Skill tool.
 type PluginSkill struct {
 	ID          string `json:"id"`
@@ -344,8 +344,8 @@ type DreamResult struct {
 	Report json.RawMessage `json:"report"`
 }
 
-// ProviderConfig mirrors RuntimeProviderConfig in the desktop sidecar. Electron
-// main resolves the provider row and ships it with every prompt.
+// ProviderConfig mirrors RuntimeProviderConfig in the desktop sidecar. The Tauri
+// shell resolves the provider row and ships it with every prompt.
 type ProviderConfig struct {
 	ID                string `json:"id"`
 	Name              string `json:"name"`
@@ -364,7 +364,7 @@ type ProviderConfig struct {
 	Headers                 map[string]string `json:"headers,omitempty"`
 }
 
-// ModelConfig is the models.dev metadata Electron main resolved for the row.
+// ModelConfig is the models.dev metadata the Tauri shell resolved for the row.
 type ModelConfig struct {
 	Name             string             `json:"name,omitempty"`
 	API              string             `json:"api,omitempty"`
@@ -378,7 +378,7 @@ type ModelConfig struct {
 	Headers          map[string]string  `json:"headers,omitempty"`
 }
 
-// CommandShell is the session's active shell, chosen by Electron main.
+// CommandShell is the session's active shell, chosen by the Tauri shell.
 type CommandShell struct {
 	ID        string `json:"id"`
 	Label     string `json:"label,omitempty"`
@@ -420,7 +420,7 @@ type PromptParams struct {
 	RefreshHistory        bool   `json:"refreshHistory,omitempty"`
 
 	ProjectPath string `json:"projectPath"`
-	// Prompt context resolved by Electron main. The sidecar renders these
+	// Prompt context resolved by the Tauri shell. The sidecar renders these
 	// verbatim; pigo's own environment/AGENTS.md blocks are never injected.
 	ProjectInstructions json.RawMessage `json:"projectInstructions"`
 	ProjectMemory       string          `json:"projectMemory"`
@@ -487,7 +487,7 @@ type MessageUsage struct {
 	TotalTokens  int `json:"totalTokens"`
 }
 
-// UiMessage mirrors the transcript row the sidecar streams to Electron main.
+// UiMessage mirrors the transcript row the sidecar streams to the Tauri shell.
 type UiMessage struct {
 	ID        string `json:"id"`
 	Role      string `json:"role"`

@@ -1,9 +1,8 @@
 # pigo-desktop · Tauri Shell
 
-`apps/desktop-tauri` **就是桌面应用本体**（2026-10-06 起 Electron 已完全移除）：
-渲染层（`src/`，React 19）+ Tauri 2 壳（`src-tauri/`）在同一目录，仓库里不再有
-Electron 代码。被移除的 Electron 实现备份在
-`D:\projectackup\pi-go-desktop-electron-20261006\`（含未提交改动的完整补丁）。
+`apps/desktop-tauri` **就是桌面应用本体**：渲染层（`src/`，React 19）+ Tauri 2 壳
+（`src-tauri/`）在同一目录。桌面端已于 2026-10-06 完成 Tauri 迁移，仓库里不再
+有 Electron 代码。
 
 ```
 ┌─────────────────────────────┐
@@ -11,7 +10,7 @@ Electron 代码。被移除的 Electron 实现备份在
 └──────────────┬──────────────┘
                │ tauri invoke("pi_desktop_invoke") / tauri events
 ┌──────────────▼──────────────┐
-│ Tauri Rust core (本目录)      │  ← 原 Electron main 的职责（已删除）
+│ Tauri Rust core (本目录)      │  ← 桌面宿主职责
 │  · 通道路由 (257 通道)         │
 │  · host-core / Go sidecar    │  stdio NDJSON JSON-RPC（协议不变）
 │    进程监督 + 崩溃重启          │
@@ -27,19 +26,19 @@ Electron 代码。被移除的 Electron 实现备份在
 
 ## 为什么渲染层可以不动
 
-Electron 的 preload 只暴露一个通道式 bridge（`window.piDesktop`，6 个成员），
+渲染层只通过一个通道式 bridge（`window.piDesktop`，6 个成员）访问宿主，
 `src/tauri-bridge.ts` 在检测到 `__TAURI_INTERNALS__` 时安装同形 API：
 
-| preload 成员 | Tauri shim 实现 |
+| bridge 成员 | Tauri shim 实现 |
 |---|---|
 | `invoke(channel, ...args)` | `invoke("pi_desktop_invoke", {channel, args})`，信封在 Rust 侧组装，永不 reject |
-| `on(channel, cb)` | 每 channel 一条 tauri `listen`，同步反注册（Electron 语义） |
+| `on(channel, cb)` | 每 channel 一条 tauri `listen`，同步反注册 |
 | `channels` | 直接 import `@pi-desktop/shared` 的 `IPC` 常量表 |
 | `platform` | navigator 推断（首帧前同步） |
 | `locale` | `navigator.language` |
 | `getDroppedFilePath(file)` | Tauri drag-drop 事件的 paths 按文件名匹配（近似） |
 
-另外 Electron 的 `-webkit-app-region: drag` 在 WebView2 无效——窗口拖拽由
+另外 `-webkit-app-region: drag` 在 WebView2 无效——窗口拖拽由
 shim 后续补（阶段 2，`startDragging` mousedown 探测），当前用系统边框调整大小，
 标题栏拖动暂缺。
 
@@ -75,28 +74,28 @@ cargo build --release -p pigo-desktop --features custom-protocol
 pnpm package:mac
 ```
 
-`pnpm package:mac` 会依次构建 host-core、Go sidecar 与渲染层，然后调用
-`tauri build` 打包。产物在 `target/release/bundle/` 下。默认产出**未签名**
+`pnpm package:mac` 会依次构建 host-core、Go sidecar、pigo CLI 与渲染层，然后
+调用 `tauri build` 打包。产物在 `target/release/bundle/` 下。默认产出**未签名**
 的包（可设 `APPLE_SIGNING_IDENTITY` 走签名路径），`MAC_ARCH` 必须与本机
 架构一致。该脚本等价于 `scripts/build-macos.sh`，用法见其文件头注释。
 
-数据目录与 Electron 完全一致（`~/.pi-agent-go-desktop`），已有的 sqlite、
-providers、sessions 全部直接可用。环境变量 `PI_DESKTOP_HOST_BIN` /
-`PI_DESKTOP_AGENT_BIN` / `PI_DESKTOP_DATA_DIR` 语义不变。
+数据目录沿用 `~/.pi-agent-go-desktop`，已有的 sqlite、providers、sessions
+全部直接可用。环境变量 `PI_DESKTOP_HOST_BIN` / `PI_DESKTOP_AGENT_BIN` /
+`PI_DESKTOP_DATA_DIR` 语义不变。
 
 ## 验证轮修复（2026-10-06）
 
 - **`project/get` 通道补齐**：首次启动报 "lands in Tauri phase 2" 是路由表
-  漏项（不是真缺口），已按 Electron 语义补上（`workspace.get` + `.git/HEAD`
+  漏项（不是真缺口），已按原通道语义补上（`workspace.get` + `.git/HEAD`
   读分支）
 - **托盘常驻**（D216 对齐）：启动即创建，左键恢复窗口，右键 Open/Quit，
   文案按系统语言 zh/en
-- **关闭行为**（ask/tray/quit，Electron 默认 ask）：首次关闭弹原生对话框
+- **关闭行为**（ask/tray/quit，默认 ask）：首次关闭弹原生对话框
   （关闭到托盘/退出）；选托盘则隐藏窗口、托盘常驻。暂不持久化到设置
-  （每次启动回到 ask，Electron 会记住选择）
-- **右键菜单**：WebView2 默认菜单已抑制（Electron 无右键菜单，对齐）
+  （每次启动回到 ask；旧版会记住选择）
+- **右键菜单**：WebView2 默认菜单已抑制（与旧版一致：无右键菜单）
 - **composer 附件**：pickFiles/pickPhotos/importFiles/pasteFiles 均已移植（token
-  两段式与 Electron 一致；pasteFiles 的字节经 shim 编码为 `__bytes_b64` 落盘）
+  两段式与旧版一致；pasteFiles 的字节经 shim 编码为 `__bytes_b64` 落盘）
 - **`agentQueueList`** 当时返回空 entries 而非报错；后续已接入真实队列
   （push/list/remove/prioritize），此处仅保留当时的排障记录
 - **聊天主链路打通**（CDP 实测一轮完整 turn）：用户消息此前缺
@@ -111,7 +110,7 @@ providers、sessions 全部直接可用。环境变量 `PI_DESKTOP_HOST_BIN` /
 ## 形状契约纪律（三轮验证的教训）
 
 host-core 是严格 serde，渲染层对成功响应不设防。Rust handler 必须逐字对照
-`packages/shared/src/types/*` 与 Electron ipc 源码：
+`packages/shared/src/types/*` 与渲染层 `src/lib/api.ts` 的类型声明：
 
 - **参数**：渲染层多处传裸字符串 id（sessionDelete/providersDelete/
   providersTest/scheduledDelete/plugin enable·disable·uninstall/subagent
@@ -156,10 +155,10 @@ host-core 是严格 serde，渲染层对成功响应不设防。Rust handler 必
 
 ## 阶段 2 剩余差距（按影响排序）
 
-| 缺口 | Electron 侧 | 说明 |
+| 缺口 | 旧版（Electron） | 说明 |
 |---|---|---|
 | 标题栏拖拽 | `-webkit-app-region` | shim 加 mousedown→startDragging |
-| 插件宿主 | `plugin-runtime.ts`（utilityProcess） | Node 宿主已移植（`plugin_host.rs` + 内嵌 `plugin_host.js`，每插件一个 node 进程）：命令、agent 工具、themes、settings、toast/notify/workspace.get；面板与停靠视图已接线（`plugin_surface.rs` loopback iframe + 注入 `window.pluginBridge`）；加载失败不自动禁用（D017），插件 JS 与 Electron 一样以 Node 进程权限运行 |
+| 插件宿主 | `plugin-runtime.ts`（utilityProcess） | Node 宿主已移植（`plugin_host.rs` + 内嵌 `plugin_host.js`，每插件一个 node 进程）：命令、agent 工具、themes、settings、toast/notify/workspace.get；面板与停靠视图已接线（`plugin_surface.rs` loopback iframe + 注入 `window.pluginBridge`）；加载失败不自动禁用（D017），插件 JS 与旧版一样以 Node 进程权限运行 |
 | 插件面板桥接 | `plugin-panel-host.ts` 通道表 | `plugin_bridge.rs` 在 Rust 侧统一鉴权：`app.*`、`plugin.*`、`ui.*`、`themes.*`、`fs.*`（manifest `fs` scope + 受保护路径，越界直接拒绝、无调用时授权弹窗）、`net.fetch`（`net.domains` 允许列表、禁用重定向）、`session.*`（import/list/get/listMessages/rename/delete/getLlmContext，经 host-core `plugin.session.*`）、`models.list`、`project.create`、`shell.openExternal`；`clipboard.*`/`browser.*`/`desktop.*`/`agent.complete` 仍回 UNSUPPORTED；Node 进程侧同名 `pi.fs/net/session` API 仍待接 |
 | 插件面板形态 | `WebContentsView` 独立窗口 | Tauri 无原生叠加层：面板改为渲染层内模态窗口（宿主绘制标题栏），视图改为工作面板内 iframe；尺寸/位置由渲染层负责，`setBounds/setVisible` 仅保持契约兼容 |
 | MCP 运行时 | `user-mcp` / `mcp-control` | `pluginTools` 现下发插件工具；用户 MCP 工具仍未进对话 |
@@ -171,7 +170,7 @@ host-core 是严格 serde，渲染层对成功响应不设防。Rust handler 必
 | 插件脚手架 / 扩展导入 | `plugin-devkit` / `plugin-import.ts` | 已移植：`plugin_scaffold.rs`（四个官方模板，空目录校验、取消即不动）与 `extension_import.rs`（复制到 `plugins/imported`、生成 manifest、排除凭据/node_modules、仅 registry 依赖的两步 npm 安装且禁止生命周期脚本）。偏差：skills 目录只取 `SKILL.md` 或直接 `.md`，不再递归扫描子目录；`agentExtensions` 的实际运行仍等 sidecar 的 trusted-extension 运行时 |
 | — | — | staff 驻留驱动已移植（`staff_driver.rs`：30s 轮询 `staff.scheduler.claim` → 在运行会话里逐步跑模型回合 → `staff.run.step`/`finish`，记忆读写与 `produce` 归档；`employees/runNow` 走同一执行器）。probe 采集仍等站点采集器：没有采集器时按规范交空输入行 |
 | 自动更新 | electron-updater | 换 tauri-plugin-updater |
-| 剪贴板历史 / 原生菜单 | Electron API | 托盘+关闭询问已对齐；剪贴板历史（内存记录）待移植 |
+| 剪贴板历史 / 原生菜单 | 旧版 API | 托盘+关闭询问已对齐；剪贴板历史（内存记录）待移植 |
 | — | — | pasteFiles 已移植（shim 把 ArrayBuffer 编码为 `__bytes_b64`，Rust 解码落盘） |
 | 系统/插件 skill 正文 | 本地 `Skill` 工具 | 已接线：sidecar 按 id 从宿主解析的路径读取正文 |
 

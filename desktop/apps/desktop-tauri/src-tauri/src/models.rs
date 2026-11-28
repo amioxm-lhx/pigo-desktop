@@ -1,8 +1,6 @@
-//! Provider model listing, ported (reduced) from Electron
-//! `ipc/provider-ipc.ts` `providersListModels` + `model-discovery.ts`:
-//! cache path via host-core, live discovery over the provider's /models
-//! endpoint (vendor-account rows read their account catalog instead), and
-//! models.dev metadata decoration (ADR 0134).
+//! Provider model listing: cache path via host-core, live discovery over the
+//! provider's /models endpoint (vendor-account rows read their account catalog
+//! instead), and models.dev metadata decoration (ADR 0134).
 
 use std::time::Duration;
 

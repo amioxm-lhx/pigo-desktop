@@ -357,7 +357,7 @@ impl OAuthManager {
         let vendor =
             vendor_for(vendor_id).ok_or_else(|| format!("unknown OAuth vendor: {vendor_id}"))?;
         // A superseded attempt must let go of its callback port before the next
-        // one binds it; the Electron flow cancelled the old login first too.
+        // one binds it; cancel the old login first.
         if let Some(previous) = self.cancel_active_for_vendor(vendor.id) {
             for _ in 0..40 {
                 if !self.logins.lock().unwrap().contains_key(&previous) {

@@ -1,5 +1,5 @@
 // Package jsonrpc implements the NDJSON JSON-RPC 2.0 transport between the
-// desktop Electron main process and the agent sidecar. One message per line,
+// desktop Tauri shell (host) and the agent sidecar. One message per line,
 // in both directions; a single Conn serves inbound requests and sends outbound
 // requests (host.proxy) over the same stream.
 package jsonrpc

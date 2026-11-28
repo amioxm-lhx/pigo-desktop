@@ -1,4 +1,4 @@
-// Package server implements the requests Electron main sends to the sidecar.
+// Package server implements the requests the Tauri shell sends to the sidecar.
 package server
 
 import (
