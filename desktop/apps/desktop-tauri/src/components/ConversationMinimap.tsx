@@ -191,8 +191,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   }, [markerIdentity, measureMagnifyCenters, recomputeOffsets, updateOverflow]);
 
   /* Dash centers follow the rail's own box, which is not driven by the marker
-     set or the window alone: the rail's height is derived from
-     `--composer-dock-height`, which the composer republishes as its draft grows.
+     set or the window alone (container queries and panel resizes change it).
      Observing the rail catches every cause, so magnification never tracks stale
      positions. */
   useEffect(() => {

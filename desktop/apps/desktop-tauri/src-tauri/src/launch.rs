@@ -125,7 +125,7 @@ pub(crate) fn opencode_session_headers(
     Some(Value::Object(merged))
 }
 
-fn generic_model_config(model_id: &str, base_url: &str) -> Value {
+pub(crate) fn generic_model_config(model_id: &str, base_url: &str) -> Value {
     json!({
         "source": "generic",
         "name": model_id,
@@ -568,6 +568,13 @@ pub async fn resolve_launch(
         "subagents": [],
         "subagentProviders": {},
         "subagentModelKeys": [],
+        // Repo Wiki session brief (plan §8.4). Keyed by the session's own
+        // project so a build in another workspace can never leak into this
+        // prompt; router.rs re-writes it on every agent.prompt.
+        "workspaceBrief": crate::pigo_bin::cached_brief_for(
+            project_path.as_deref().unwrap_or("")
+        ),
+        "workspaceBriefReset": false,
     });
 
     // Subagent catalog: builtins plus the user's enabled global documents.

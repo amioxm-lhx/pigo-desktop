@@ -419,6 +419,16 @@ type PromptParams struct {
 	TruncateBefore        *int   `json:"truncateBefore,omitempty"`
 	RefreshHistory        bool   `json:"refreshHistory,omitempty"`
 
+	// WorkspaceBrief is the Repo Wiki session digest (plan §8.4). The desktop
+	// sends it on EVERY agent.prompt, because BuildSystemPrompt is a pure
+	// function rebuilt at four call sites; sending it only on the first turn
+	// would lose it on later rebuilds. The desktop caches it; the sidecar just
+	// carries the current value in params.
+	WorkspaceBrief string `json:"workspaceBrief,omitempty"`
+	// WorkspaceBriefReset clears the brief before applying a new one (project
+	// switch / root-set change / resume into a different workspace).
+	WorkspaceBriefReset bool `json:"workspaceBriefReset,omitempty"`
+
 	ProjectPath string `json:"projectPath"`
 	// Prompt context resolved by Electron main. The sidecar renders these
 	// verbatim; pigo's own environment/AGENTS.md blocks are never injected.

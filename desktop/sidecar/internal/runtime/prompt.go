@@ -56,6 +56,11 @@ func BuildSystemPrompt(params protocol.PromptParams) string {
 	if memory := strings.TrimSpace(params.ProjectMemory); memory != "" {
 		parts = append(parts, "# Project memory\n\n"+memory)
 	}
+	// Repo Wiki session digest (plan §8.4). Kept after project instructions so
+	// it is always present, bounded to 4KB by the desktop before injection.
+	if brief := strings.TrimSpace(params.WorkspaceBrief); brief != "" {
+		parts = append(parts, "# Repo Wiki workspace brief\n\n"+brief)
+	}
 	return strings.Join(nonEmpty(parts), "\n\n")
 }
 

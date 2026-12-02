@@ -241,6 +241,9 @@ func btwSystemPrompt(binding protocol.PromptParams) string {
 		"No tools are available in this side thread. Do not claim to have read, edited, or executed anything in this answer.",
 		"Your answer is shown in a temporary panel and is never added to the main conversation history.",
 	}
+	if brief := strings.TrimSpace(binding.WorkspaceBrief); brief != "" {
+		parts = append(parts, "Repo Wiki workspace brief:\n"+brief)
+	}
 	if project := strings.TrimSpace(binding.ProjectPath); project != "" {
 		parts = append(parts, "The active workspace root is "+project+".")
 	}

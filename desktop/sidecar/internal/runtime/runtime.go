@@ -153,6 +153,12 @@ func (m *Manager) Rebuild(ctx context.Context, sessionID string) (bool, error) {
 // RuntimeFor returns the runtime that should serve a prompt, building one when
 // the session has none or when its binding changed.
 func (m *Manager) RuntimeFor(ctx context.Context, params protocol.PromptParams) (*Session, error) {
+	// A reset clears the previous workspace brief before the new one is applied,
+	// so resuming into a different project cannot carry stale context
+	// (plan §8.4). The desktop sends brief + reset on every turn.
+	if params.WorkspaceBriefReset {
+		params.WorkspaceBrief = ""
+	}
 	sessionID := strings.TrimSpace(params.SessionID)
 	if sessionID == "" {
 		return nil, jsonrpc.InvalidParams("agent.prompt requires sessionId")

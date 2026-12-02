@@ -119,9 +119,21 @@ export function ComposerInput({
                 );
                 return;
               }
+              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                // Tree navigation only consumes the key when a namespace
+                // group is involved; otherwise the caret moves as usual.
+                if (composerAc.handleTreeKey(event.key)) {
+                  event.preventDefault();
+                  return;
+                }
+              }
               if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
                 event.preventDefault();
-                onAcceptCompletion(composerAc.highlight);
+                if (composerAc.highlightIsGroup) {
+                  composerAc.toggleGroup(composerAc.highlight);
+                } else {
+                  onAcceptCompletion(composerAc.highlight);
+                }
                 return;
               }
             }

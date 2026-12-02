@@ -1,4 +1,18 @@
 import type {
+  RepoWikiBuildResult,
+  RepoWikiBriefResult,
+  RepoWikiCard,
+  RepoWikiExportResult,
+  RepoWikiGuideBody,
+  RepoWikiGuideList,
+  RepoWikiGraphResult,
+  RepoWikiJobsResult,
+  RepoWikiListResult,
+  RepoWikiOverlayList,
+  RepoWikiSearchResult,
+  RepoWikiStatus,
+} from "./repowiki";
+import type {
   ActivationScope,
   AgentCapabilityQuery,
   AgentEventEnvelope,
@@ -1228,5 +1242,94 @@ export const api = {
   onPluginLauncherShown: (listener: () => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginLauncherShown, () => listener());
+  },
+
+  // ── Repo Wiki (plan §9) ────────────────────────────────────────────────
+  // These channels are served by the Tauri shell, which starts short-lived
+  // `pigo repowiki ...` children; they are not host-core proxy rows.
+  repowikiBuild: (params: {
+    roots?: string[];
+    root?: string;
+    noLLM?: boolean;
+    semantic?: boolean;
+    privacyConsent?: boolean;
+    providerId?: string;
+    modelId?: string;
+    maxTokens?: number;
+  }) => invoke<RepoWikiBuildResult>(IPC.invoke.repowikiBuild, params),
+  repowikiCancel: (params: { roots?: string[]; root?: string }) =>
+    invoke<{ cancelled: boolean }>(IPC.invoke.repowikiCancel, params),
+  repowikiStatus: (params: { roots?: string[]; root?: string }) =>
+    invoke<RepoWikiStatus>(IPC.invoke.repowikiStatus, params),
+  repowikiList: (params: { roots?: string[]; root?: string }) =>
+    invoke<RepoWikiListResult>(IPC.invoke.repowikiList, params),
+  repowikiSearch: (params: {
+    roots?: string[];
+    root?: string;
+    query: string;
+  }) => invoke<RepoWikiSearchResult>(IPC.invoke.repowikiSearch, params),
+  repowikiCard: (params: { roots?: string[]; root?: string; unit: string }) =>
+    invoke<RepoWikiCard>(IPC.invoke.repowikiCard, params),
+  repowikiBrief: (params: { roots?: string[]; root?: string }) =>
+    invoke<RepoWikiBriefResult>(IPC.invoke.repowikiBrief, params),
+  repowikiRefresh: (params: {
+    roots?: string[];
+    root?: string;
+    projectPath?: string;
+  }) => invoke<RepoWikiBriefResult>(IPC.invoke.repowikiRefresh, params),
+  repowikiRegisterMcp: (params: {
+    roots?: string[];
+    root?: string;
+    projectPath: string;
+  }) => invoke<unknown>(IPC.invoke.repowikiRegisterMcp, params),
+  repowikiExport: (params: {
+    roots?: string[];
+    root?: string;
+    out: string;
+  }) => invoke<RepoWikiExportResult>(IPC.invoke.repowikiExport, params),
+  // P1/P2: guide pages, cross-root graph, overlays and jobs.
+  repowikiGuideList: (params: { roots?: string[]; root?: string }) =>
+    invoke<RepoWikiGuideList>(IPC.invoke.repowikiGuide, params),
+  repowikiGuide: (params: { roots?: string[]; root?: string; slug: string }) =>
+    invoke<RepoWikiGuideBody>(IPC.invoke.repowikiGuide, { ...params, json: true }),
+  repowikiGraph: (params: { roots?: string[]; root?: string; out?: string }) =>
+    invoke<RepoWikiGraphResult>(IPC.invoke.repowikiGraph, params),
+  repowikiOverlays: (params: { roots?: string[]; root?: string }) =>
+    invoke<RepoWikiOverlayList>(IPC.invoke.repowikiOverlay, {
+      ...params,
+      op: "list",
+    }),
+  repowikiOverlayStale: (params: { roots?: string[]; root?: string }) =>
+    invoke<RepoWikiOverlayList>(IPC.invoke.repowikiOverlay, {
+      ...params,
+      op: "stale",
+    }),
+  repowikiOverlaySet: (params: {
+    roots?: string[];
+    root?: string;
+    unit: string;
+    text: string;
+    sourceHash?: string;
+  }) =>
+    invoke<unknown>(IPC.invoke.repowikiOverlay, { ...params, op: "set" }),
+  repowikiOverlayDelete: (params: {
+    roots?: string[];
+    root?: string;
+    unit: string;
+  }) =>
+    invoke<unknown>(IPC.invoke.repowikiOverlay, { ...params, op: "delete" }),
+  repowikiJobs: (params: { roots?: string[]; root?: string; job?: string }) =>
+    invoke<RepoWikiJobsResult>(IPC.invoke.repowikiJobs, params),
+  filesOpenAtLine: (params: {
+    path: string;
+    root?: string;
+    startLine: number;
+    endLine: number;
+  }) => invoke(IPC.invoke.filesOpenAtLine, params),
+  onRepoWikiBuild: (listener: (event: unknown) => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.repowikiBuildEvent, (payload) =>
+      listener(payload),
+    );
   },
 };

@@ -3,7 +3,8 @@ export type WorkPanelTabKind =
   | "review"
   | "file"
   | "files"
-  | "plugin";
+  | "plugin"
+  | "repowiki";
 
 export type WorkPanelTab = {
   id: string;
@@ -136,7 +137,8 @@ export function isKnownWorkPanelTab(tab: WorkPanelTab): boolean {
       tab.kind === "review" ||
       tab.kind === "file" ||
       tab.kind === "files" ||
-      tab.kind === "plugin")
+      tab.kind === "plugin" ||
+      tab.kind === "repowiki")
   );
 }
 
@@ -201,6 +203,11 @@ export function normalizeWorkPanelFilePath(path: string): string {
  */
 export function filesWorkPanelTab(): WorkPanelTab {
   return { id: "files", kind: "files" };
+}
+
+/** Host-owned Repo Wiki index panel (plan §9 / P0-d). */
+export function repoWikiWorkPanelTab(): WorkPanelTab {
+  return { id: "repowiki", kind: "repowiki" };
 }
 
 export function fileWorkPanelTab(path: string, mimeType?: string): WorkPanelTab {

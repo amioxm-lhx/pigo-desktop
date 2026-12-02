@@ -4,6 +4,7 @@ import type { ComposerCommand } from "@pi-desktop/shared";
 import type { AutocompleteItem, useComposerAutocomplete } from "../hooks/use-composer-autocomplete";
 import {
   IconBookOpen,
+  IconChevronRight,
   IconFileText,
   IconFolder,
   IconPlug,
@@ -84,7 +85,9 @@ export function ComposerAutocomplete({
       key:
         item.kind === "command"
           ? `c:${item.command.kind}:${item.command.name}`
-          : `p:${item.entry.path}`,
+          : item.kind === "group"
+            ? `g:${item.key}`
+            : `p:${item.entry.path}`,
       type: "button" as const,
       role: "option" as const,
       "aria-selected": active,
@@ -97,17 +100,53 @@ export function ComposerAutocomplete({
       },
       onMouseMove: () => ac.setHighlight(index),
     };
-    if (item.kind === "command") {
+    if (item.kind === "group") {
+      // A namespace header is a real row in the flat index: Enter / click
+      // toggles it instead of inserting a (non-existent) command.
       return (
-        <button {...commonProps}>
+        <button
+          {...commonProps}
+          className={`${rowClass} composer-ac-group`}
+          aria-expanded={item.expanded}
+          aria-label={`${item.path}/ — ${t("chat.slashGroupItems", { n: item.count })}`}
+          data-ac-depth={item.depth}
+          style={{ "--ac-depth": item.depth } as React.CSSProperties}
+          title={item.path}
+          onMouseDown={(e: React.MouseEvent) => {
+            e.preventDefault();
+            ac.toggleGroup(index);
+          }}
+        >
+          <span className="composer-ac-icon composer-ac-chevron">
+            <IconChevronRight size={14} />
+          </span>
+          <span className="composer-ac-name" title={item.path}>
+            / {item.path}/
+          </span>
+          <span className="composer-ac-hint">
+            {t("chat.slashGroupItems", { n: item.count })}
+          </span>
+        </button>
+      );
+    }
+    if (item.kind === "command") {
+      const nested = item.depth > 0;
+      return (
+        <button
+          {...commonProps}
+          data-ac-depth={item.depth}
+          style={{ "--ac-depth": item.depth } as React.CSSProperties}
+        >
           <span className="composer-ac-icon">
             <CommandIcon kind={item.command.kind} />
           </span>
           <span className="composer-ac-name" title={item.command.name}>
-            /{" "}
-            <Highlighted text={item.command.name} ranges={item.match.ranges} />
+            {nested ? null : "/ "}
+            <Highlighted text={item.label} ranges={item.labelRanges} />
           </span>
-          {item.command.kind === "skill" && item.command.title !== item.command.name ? (
+          {item.command.kind === "skill" &&
+          item.command.title !== item.command.name &&
+          !nested ? (
             <span className="composer-ac-hint" title={item.command.title}>
               {item.command.title}
             </span>
@@ -152,16 +191,21 @@ export function ComposerAutocomplete({
   const rows: React.ReactNode[] = [];
   let lastGroup: string | null = null;
   ac.items.forEach((item, index) => {
-    if (item.kind === "command") {
-      const group = item.command.kind;
-      if (group !== lastGroup) {
-        lastGroup = group;
-        rows.push(
-          <div key={`g:${group}`} className="composer-model-group-label">
-            {t(GROUP_KEYS[group])}
-          </div>,
-        );
-      }
+    // Group headers follow the command kind; namespace headers carry the kind
+    // of their children so a collapsed group still sits under "技能".
+    const group =
+      item.kind === "command"
+        ? item.command.kind
+        : item.kind === "group"
+          ? item.commandKind
+          : null;
+    if (group && group !== lastGroup) {
+      lastGroup = group;
+      rows.push(
+        <div key={`g:${group}`} className="composer-model-group-label">
+          {t(GROUP_KEYS[group])}
+        </div>,
+      );
     }
     rows.push(renderRow(item, index));
   });

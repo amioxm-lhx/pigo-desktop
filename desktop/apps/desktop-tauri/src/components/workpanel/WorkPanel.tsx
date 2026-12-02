@@ -14,6 +14,7 @@ import {
   isKnownWorkPanelTab,
   parsePluginViewRef,
   pluginWorkPanelTab,
+  repoWikiWorkPanelTab,
   toolWorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import { pluginViewIcon, pluginViewInitial } from "../../lib/plugin-view-icons";
@@ -23,6 +24,7 @@ import { cx } from "../ui";
 import { TooltipButton } from "../ui";
 import type { IconProps } from "../icons";
 import {
+  IconBookOpen,
   IconBot,
   IconChevronLeft,
   IconClose,
@@ -38,6 +40,7 @@ import { ReviewTab } from "./ReviewTab";
 import { FilesTab } from "./FilesTab";
 import { FileViewer } from "./FileViewer";
 import { PluginViewTab } from "./PluginViewTab";
+import { RepoWikiTab } from "./RepoWikiTab";
 import { SubagentPanel } from "./SubagentPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
 import {
@@ -54,6 +57,7 @@ const TAB_ICONS = {
   file: IconFileText,
   files: IconFolder,
   plugin: IconPlug,
+  repowiki: IconBookOpen,
 } as const;
 
 type WorkPanelResizeState = {
@@ -88,6 +92,9 @@ function tabLabel(
     // back to its id rather than leaving the tab blank until it closes.
     return view?.title ?? tab.resource ?? t("panel.tabs.plugin");
   }
+  // Host-owned panel: no translation key exists yet, keep the product name
+  // stable across locales (same as the Browser host view above).
+  if (tab.kind === "repowiki") return "Repo Wiki";
   if (tab.kind === "new") return t("panel.new.title");
   if (tab.kind === "files") return t("panel.tabs.file");
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
@@ -107,6 +114,13 @@ function workPanelTools(
       tab: toolWorkPanelTab("review"),
       label: t("panel.tabs.review"),
       icon: IconDiff,
+    },
+    {
+      id: "repowiki",
+      tab: repoWikiWorkPanelTab(),
+      label: "Repo Wiki",
+      icon: IconBookOpen,
+      description: "Repository structure cards, search and evidence",
     },
     ...pluginViews.map((view) => {
       const Icon = pluginViewIcon(view.icon);
@@ -587,6 +601,16 @@ export function WorkPanel({
               aria-labelledby={`work-panel-tab-${activeTab.id}`}
             >
               <ReviewTab />
+            </div>
+          )}
+          {!subagentPanel && activeTab?.kind === "repowiki" && (
+            <div
+              id={`work-panel-surface-${activeTab.id}`}
+              className="work-panel-tabpane"
+              role="tabpanel"
+              aria-labelledby={`work-panel-tab-${activeTab.id}`}
+            >
+              <RepoWikiTab />
             </div>
           )}
           {!subagentPanel && activeTab?.kind === "file" && (

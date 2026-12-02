@@ -63,6 +63,30 @@
   color: var(--ds-text-secondary);
 }
 
+/* Slash ids shaped "<pluginId>/<skill>" collapse into a namespace header so
+ * one plugin cannot flood the menu with near-identical rows. */
+.composer-ac-group {
+  background: var(--ds-tile);
+  border-radius: var(--radius-md);
+}
+
+.composer-ac-group .composer-ac-name {
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.composer-ac-chevron {
+  transition: transform 120ms ease;
+}
+
+.composer-ac-group[aria-expanded="true"] .composer-ac-chevron {
+  transform: rotate(90deg);
+}
+
+/* Children of a namespace read as a nested level, not another "/..." row. */
+.composer-ac-item[data-ac-depth="1"] .composer-ac-name {
+  color: var(--ds-text-secondary);
+}
+
 .composer-ac-icon {
   display: inline-flex;
   flex: 0 0 auto;

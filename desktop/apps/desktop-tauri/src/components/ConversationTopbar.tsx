@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../stores/app-store";
+import { repoWikiWorkPanelTab } from "../lib/work-panel-tabs";
 import {
+  IconBookOpen,
   IconFolder,
   IconSidebar,
   IconNewSession,
@@ -79,6 +81,25 @@ export function ConversationTopbar({
     }
   };
 
+  /**
+   * Direct entry to the Repo Wiki visual panel. The launcher inside the work
+   * panel still works; this puts the feature one click from the top toolbar so
+   * it does not depend on discovering the `+` tool list first.
+   */
+  const handleOpenRepoWiki = async () => {
+    try {
+      const store = useAppStore.getState();
+      if (!store.activeSessionId) await store.newSession();
+      useAppStore.getState().openWorkPanelTab(repoWikiWorkPanelTab());
+    } catch (error) {
+      useAppStore
+        .getState()
+        .showToast(error instanceof Error ? error.message : String(error), {
+          variant: "error",
+        });
+    }
+  };
+
   return (
     <div
       className={`conversation-topbar${sidebarCollapsed ? " ct-collapsed" : ""}${
@@ -144,6 +165,15 @@ export function ConversationTopbar({
             onClick={() => void handleOpenWorkspaceFiles()}
           >
             <IconFolder size={15} />
+          </TooltipButton>
+          <TooltipButton
+            type="button"
+            className="ct-icon-btn ct-repowiki-btn"
+            tooltip="Repo Wiki — repository structure cards, search & evidence"
+            ariaLabel="Open Repo Wiki"
+            onClick={() => void handleOpenRepoWiki()}
+          >
+            <IconBookOpen size={15} />
           </TooltipButton>
         </div>
       </div>

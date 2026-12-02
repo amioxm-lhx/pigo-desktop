@@ -202,10 +202,11 @@
   overflow-anchor: none;
 }
 
-/* Floats above the docked composer fade when the user scrolls away from latest */
+/* Floats above the transcript tail; the docked composer now sits below this
+ * scroller's own box, so the button only needs a small inset. */
 .jump-latest-btn {
   position: absolute;
-  bottom: calc(var(--composer-dock-height, 168px) + 12px);
+  bottom: 12px;
   left: 50%;
   translate: -50% 0;
   z-index: 5;
@@ -247,10 +248,9 @@
   width: min(100%, var(--chat-content-max-width));
   margin: 0 auto;
   transition: width var(--chat-width-transition);
-  /* Reserve exactly the composer's real height (+ a small gap) so the last
-   * message sits just above the box instead of far below it. The variable is
-   * published by Composer.tsx from the docked composer's measured height. */
-  padding: 20px 32px calc(var(--composer-dock-height, 228px) + 16px);
+  /* The docked composer is a flow sibling below this scroller, so the reserve
+   * only needs a breathing gap. */
+  padding: 20px 32px 16px;
 }
 
 /* Holds enough scroll height for the bounded first commit of a session switch to
@@ -298,8 +298,7 @@
   gap: 24px;
   box-sizing: border-box;
   width: min(100%, var(--chat-content-max-width));
-  padding: calc(var(--ds-toolbar-height) + 20px) 28px
-    calc(var(--composer-dock-height, 228px) + 16px);
+  padding: calc(var(--ds-toolbar-height) + 20px) 28px 16px;
 }
 
 .transcript-skeleton-row {
@@ -372,7 +371,7 @@
   position: absolute;
   left: 8px;
   top: var(--ds-toolbar-height);
-  bottom: calc(var(--composer-dock-height, 200px) + 16px);
+  bottom: 16px;
   z-index: 6;
   display: flex;
   width: 26px;

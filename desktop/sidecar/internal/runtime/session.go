@@ -379,6 +379,12 @@ func (s *Session) UpdateParams(params protocol.PromptParams) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.params = params
+	// Rebuild the system prompt on every turn: the desktop re-sends the Repo
+	// Wiki brief each round, and BuildSystemPrompt is pure, so any of its four
+	// rebuild sites could otherwise drop a changed brief (plan §8.4).
+	if s.agentCtx != nil {
+		s.agentCtx.SystemPrompt = BuildSystemPrompt(params)
+	}
 	s.shell = params.CommandShell
 	s.subagents = params.Subagents
 	s.subagentProviders = params.SubagentProviders

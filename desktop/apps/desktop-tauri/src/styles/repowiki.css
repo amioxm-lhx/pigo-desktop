@@ -1,0 +1,643 @@
+/* Repo Wiki work-panel tab (plan §12 P0-d) and evidence reveal highlight. */
+
+.repo-wiki {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 10px;
+  /* Fixed-height panel: the card list and the card detail scroll separately,
+     and the lower zone owns a third scrollbar instead of moving everything
+     together. */
+  overflow: hidden;
+  color: inherit;
+  font-size: 12px;
+}
+
+.repo-wiki-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.repo-wiki-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.repo-wiki-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.28));
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.repo-wiki-badge.is-ok {
+  border-color: rgba(60, 160, 100, 0.55);
+  opacity: 1;
+}
+
+.repo-wiki-badge.is-warn {
+  border-color: rgba(200, 145, 45, 0.65);
+  color: #c09030;
+  opacity: 1;
+  margin-left: 6px;
+}
+
+.repo-wiki-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.repo-wiki-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.28));
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.repo-wiki-btn:hover:not(:disabled) {
+  background: var(--ds-bg-hover, rgba(127, 127, 127, 0.12));
+}
+
+.repo-wiki-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.repo-wiki-roots,
+.repo-wiki-stats {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 10px;
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.repo-wiki-search {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.28));
+  border-radius: 6px;
+}
+
+.repo-wiki-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.repo-wiki-error {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: rgba(200, 60, 60, 0.12);
+  color: #d06060;
+  white-space: pre-wrap;
+}
+
+.repo-wiki-columns {
+  display: flex;
+  /* Basis 0 so the row is bounded by the panel: each pane keeps its own
+     scrollbar even when the lower zone is open. */
+  flex: 1 1 0;
+  min-height: 160px;
+  gap: 8px;
+}
+
+/* Guides/graph/jobs, session brief and build events share one scrollbar of
+   their own so they never move the card list or the card detail above. */
+.repo-wiki-lower {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  max-height: 55%;
+  overflow: auto;
+}
+
+.repo-wiki-list,
+.repo-wiki-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.2));
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.repo-wiki-empty {
+  padding: 10px;
+  opacity: 0.65;
+  line-height: 1.5;
+}
+
+.repo-wiki-row,
+.repo-wiki-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.repo-wiki-row:hover,
+.repo-wiki-evidence:hover,
+.repo-wiki-row.is-active {
+  background: var(--ds-bg-hover, rgba(127, 127, 127, 0.12));
+}
+
+.repo-wiki-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-wiki-row-meta {
+  opacity: 0.6;
+  font-size: 10px;
+}
+
+.repo-wiki-card-head {
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--ds-border, rgba(127, 127, 127, 0.2));
+}
+
+.repo-wiki-card-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.repo-wiki-summary {
+  margin: 6px 2px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.repo-wiki-detail section {
+  margin-top: 8px;
+}
+
+.repo-wiki-detail h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.repo-wiki-detail ul {
+  margin: 0;
+  padding-left: 16px;
+  line-height: 1.5;
+}
+
+.repo-wiki-evidence {
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.2));
+  margin-bottom: 4px;
+}
+
+.repo-wiki-evidence-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-wiki-evidence-line {
+  opacity: 0.6;
+  font-size: 10px;
+}
+
+.repo-wiki-evidence-quote {
+  opacity: 0.7;
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  white-space: pre-wrap;
+  max-height: 42px;
+  overflow: hidden;
+}
+
+.repo-wiki-brief,
+.repo-wiki-events {
+  flex: 0 0 auto;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.repo-wiki-brief summary,
+.repo-wiki-events summary {
+  cursor: pointer;
+  opacity: 0.75;
+  font-size: 11px;
+}
+
+.repo-wiki-brief pre {
+  white-space: pre-wrap;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.repo-wiki-event {
+  display: flex;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 10px;
+}
+
+.repo-wiki-event-type {
+  min-width: 54px;
+  opacity: 0.8;
+}
+
+.repo-wiki-event-type.is-error {
+  color: #d06060;
+}
+
+.repo-wiki-event-type.is-warning {
+  color: #c09030;
+}
+
+.repo-wiki-event-type.is-done {
+  color: #3ca064;
+}
+
+/* Evidence row highlight in FileViewer (plan §9). */
+.file-viewer-line.is-revealed {
+  background: rgba(230, 180, 60, 0.18);
+  outline: 1px solid rgba(230, 180, 60, 0.45);
+}
+
+/* ── P1/P2 extras: guides, graph, jobs, overlays ─────────────────────── */
+.repo-wiki-extras {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--ds-border, rgba(127, 127, 127, 0.2));
+  padding-top: 6px;
+}
+
+.repo-wiki-extras-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.repo-wiki-extras-summary::-webkit-details-marker {
+  display: none;
+}
+
+.repo-wiki-extras-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.repo-wiki-extras-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.repo-wiki-extras-block {
+  min-width: 0;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.2));
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.repo-wiki-extras-block h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.repo-wiki-guide-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.repo-wiki-guide-tab {
+  padding: 2px 8px;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.28));
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.repo-wiki-guide-tab.is-active {
+  border-color: rgba(90, 140, 220, 0.7);
+}
+
+.repo-wiki-guide-body,
+.repo-wiki-overlay pre {
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px;
+  border-radius: 4px;
+  background: var(--ds-surface-2, rgba(127, 127, 127, 0.08));
+  white-space: pre-wrap;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.repo-wiki-job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 200px;
+  overflow: auto;
+}
+
+.repo-wiki-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--ds-surface-2, rgba(127, 127, 127, 0.06));
+  font-size: 10px;
+}
+
+.repo-wiki-overlay-editor {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.repo-wiki-overlay-editor input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.28));
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 10px;
+}
+
+.repo-wiki-overlay {
+  margin: 6px 0;
+}
+
+/* ── P2 visual unit graph + rendered guides ───────────────────────────── */
+.rwg-block {
+  grid-column: 1 / -1;
+}
+
+.repo-wiki-guide-md {
+  max-height: 240px;
+  overflow: auto;
+  padding: 2px 4px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.repo-wiki-guide-md p {
+  margin: 4px 0;
+}
+
+.repo-wiki-guide-md h1,
+.repo-wiki-guide-md h2,
+.repo-wiki-guide-md h3 {
+  font-size: 12px;
+  margin: 8px 0 4px;
+}
+
+.repo-wiki-guide-md code {
+  font-size: 10px;
+}
+
+.rwg-toolbar,
+.rwg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.rwg-count,
+.rwg-scale,
+.rwg-hint {
+  opacity: 0.65;
+  font-size: 10px;
+}
+
+.rwg-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rwg-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.rwg-legend {
+  justify-content: flex-start;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.rwg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.rwg-line {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 2px solid rgba(90, 140, 220, 0.8);
+}
+
+.rwg-line.is-shared {
+  border-top-color: rgba(200, 145, 45, 0.85);
+  border-top-style: dashed;
+}
+
+.rwg-line.is-tree {
+  border-top-color: rgba(127, 127, 127, 0.6);
+  border-top-style: dotted;
+}
+
+.rwg-canvas {
+  overflow: auto;
+  max-height: 300px;
+  border: 1px solid var(--ds-border, rgba(127, 127, 127, 0.2));
+  border-radius: 5px;
+  background: var(--ds-surface-2, rgba(127, 127, 127, 0.05));
+}
+
+.rwg-canvas svg {
+  display: block;
+}
+
+.rwg-empty {
+  padding: 12px;
+}
+
+.rwg-edge {
+  fill: none;
+  stroke: rgba(127, 127, 127, 0.42);
+  stroke-width: 1.2;
+  opacity: 0.6;
+  transition: opacity 0.12s ease, stroke-width 0.12s ease;
+}
+
+.rwg-edge.is-imports {
+  stroke: rgba(90, 140, 220, 0.8);
+  stroke-width: 1.5;
+}
+
+.rwg-edge.is-shared_file {
+  stroke: rgba(200, 145, 45, 0.85);
+  stroke-dasharray: 5 4;
+}
+
+.rwg-edge.is-tree {
+  stroke: rgba(127, 127, 127, 0.5);
+  stroke-dasharray: 3 4;
+}
+
+.rwg-edge.is-active {
+  opacity: 1;
+  stroke-width: 2.6;
+}
+
+.rwg-node {
+  cursor: pointer;
+}
+
+.rwg-node rect {
+  fill: rgba(90, 140, 220, 0.12);
+  stroke: rgba(90, 140, 220, 0.6);
+  stroke-width: 1;
+  transition: stroke-width 0.12s ease, fill 0.12s ease;
+}
+
+.rwg-node.rwg-root-1 rect {
+  fill: rgba(60, 160, 100, 0.12);
+  stroke: rgba(60, 160, 100, 0.6);
+}
+
+.rwg-node.rwg-root-2 rect {
+  fill: rgba(170, 110, 200, 0.12);
+  stroke: rgba(170, 110, 200, 0.6);
+}
+
+.rwg-node.rwg-root-3 rect {
+  fill: rgba(210, 130, 70, 0.12);
+  stroke: rgba(210, 130, 70, 0.6);
+}
+
+.rwg-node text {
+  fill: currentColor;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.rwg-node.is-hovered rect,
+.rwg-node.is-selected rect {
+  stroke-width: 2.2;
+  fill: rgba(127, 127, 127, 0.22);
+}
+
+.rwg-hint {
+  margin-top: 4px;
+}
+
+/* Direct top-toolbar entry for the panel. */
+.ct-repowiki-btn {
+  color: inherit;
+}
+
+/* Semantic-card opt-in: provider, model, consent, token budget. */
+.repo-wiki-semantic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 10px;
+  font-size: 12px;
+}
+
+.repo-wiki-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.repo-wiki-semantic select,
+.repo-wiki-semantic input[type="number"] {
+  max-width: 190px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+/* Consent is a precondition for a semantic build, so mark it instead of
+   letting the Build click fail with an error banner. */
+.repo-wiki-check.is-required {
+  color: #c09030;
+}
+
+.repo-wiki-semantic-hint {
+  font-size: var(--text-xs);
+  color: #c09030;
+}

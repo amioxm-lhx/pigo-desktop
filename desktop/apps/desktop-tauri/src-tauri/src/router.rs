@@ -160,6 +160,14 @@ pub async fn route(
         return envelope_result("sidecar", result);
     }
 
+    // Repo Wiki channels are owned by the shell, not host-core: build/query
+    // children, MCP registration and evidence jumps all live in pigo_bin.rs.
+    // Keep this before the generic local-handler match so no fallback can
+    // swallow them (plan §2.3.1 / §9).
+    if let Some(result) = crate::pigo_bin::try_route(&app, state, channel, &params).await {
+        return result;
+    }
+
     // 2. Local and wrapped handlers.
     match channel {
         // ── app ────────────────────────────────────────────────────────────
@@ -1709,6 +1717,39 @@ async fn agent_prompt(app: &AppHandle, state: &std::sync::Arc<AppState>, params:
     prompt["content"] = json!(content);
     prompt["attachments"] = json!(sidecar_attachments);
     prompt["userMessageId"] = json!(user_message_id);
+    // Repo Wiki brief is scoped to the session's project. Look it up by
+    // projectPath rather than a process-global slot, so project A's digest can
+    // never be injected into project B. An explicit reset drops the old value
+    // before a freshly supplied brief is applied (plan §8.4).
+    let project = prompt
+        .get("projectPath")
+        .and_then(Value::as_str)
+        .or_else(|| params.get("projectPath").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string();
+    let reset = params
+        .get("workspaceBriefReset")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if reset {
+        crate::pigo_bin::clear_brief(&project);
+    }
+    let supplied = params
+        .get("workspaceBrief")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| value.to_string());
+    let brief = match supplied {
+        Some(value) => {
+            if reset {
+                crate::pigo_bin::set_brief(&[project.clone()], value.clone());
+            }
+            value
+        }
+        None => crate::pigo_bin::cached_brief_for(&project),
+    };
+    prompt["workspaceBrief"] = json!(brief);
+    prompt["workspaceBriefReset"] = json!(reset);
     if let Some(session_message_id) = params.get("sessionMessageId") {
         prompt["sessionMessage"] = session_message_id.clone();
     }

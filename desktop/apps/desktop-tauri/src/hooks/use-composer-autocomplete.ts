@@ -16,6 +16,10 @@ import {
 } from "@pi-desktop/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
+import { buildCommandRows, type AutocompleteItem } from "./command-tree";
+
+// Re-exported for the autocomplete panel and its consumers.
+export type { AutocompleteItem } from "./command-tree";
 
 /**
  * Composer autocomplete state machine (D123–D125): trigger detection over
@@ -27,17 +31,8 @@ import { useAppStore } from "../stores/app-store";
 const MAX_FILE_ITEMS = 50;
 const SOURCE_TTL_MS = 10_000;
 
-export type AutocompleteItem =
-  | { kind: "command"; command: ComposerCommand; match: FuzzyMatch }
-  | {
-      kind: "path";
-      entry: FsIndexEntry;
-      match: FuzzyMatch;
-      /** Nesting level in the workspace tree; the menu indents by this. */
-      depth: number;
-      /** False for ancestors kept only to carry directory hierarchy. */
-      matched: boolean;
-    };
+// AutocompleteItem and the namespace tree live in ./command-tree so the
+// grouping logic is unit-testable without a React renderer.
 
 /** Module-level TTL caches so re-triggering stays IPC-free. */
 let commandsCache: { key: string; at: number; commands: ComposerCommand[] } | null =
@@ -95,8 +90,17 @@ function filterCommands(
       { score: b.match.score, text: b.sortText },
     );
   });
-  return matched.map(({ command, match }) => ({ kind: "command", command, match }));
+  return matched.map(({ command, match }) => ({
+    kind: "command",
+    command,
+    match,
+    label: command.name,
+    labelRanges: match.ranges,
+    depth: 0,
+  }));
 }
+
+// Namespace grouping lives in ./command-tree.ts (pure, unit-tested).
 
 /**
  * File mode paints the workspace as a directory tree instead of one flat list.
@@ -266,6 +270,8 @@ export function useComposerAutocomplete({
   } | null>(null);
   const [highlight, setHighlight] = useState(0);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  /** Manual expand/collapse choices, keyed by "<kind>:<namespace>". */
+  const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>({});
   const frozenRef = useRef<ComposerTrigger | null>(null);
 
   const liveTrigger = useMemo(
@@ -349,25 +355,33 @@ export function useComposerAutocomplete({
   const items = useMemo<AutocompleteItem[]>(() => {
     if (!trigger || dismissed) return [];
     if (trigger.mode === "slash") {
-      return commands ? filterCommands(commands, trigger.query) : [];
+      const base = commands ? filterCommands(commands, trigger.query) : [];
+      return buildCommandRows(base, trigger.query, groupOverrides);
     }
     return files ? selectFileRows(files.entries, trigger.query) : [];
-  }, [trigger, dismissed, commands, files]);
-
-  // New query or mode restarts keyboard navigation at the top hit — never on
-  // a context ancestor that exists only to paint the directory tree.
-  const itemsKey = trigger ? `${trigger.mode}:${trigger.query}` : "";
-  useEffect(() => {
-    const firstHit = items.findIndex(
-      (item) => item.kind === "command" || item.matched,
-    );
-    setHighlight(firstHit < 0 ? 0 : firstHit);
-  }, [itemsKey, items]);
+  }, [trigger, dismissed, commands, files, groupOverrides]);
 
   const sourceReady =
     !!trigger &&
     (trigger.mode === "slash" ? commands !== null : files !== null);
   const open = !!trigger && !dismissed && sourceReady;
+
+  // New query, mode or freshly loaded source restarts keyboard navigation at
+  // the top hit — never on a context ancestor or a namespace header that
+  // exists only to paint the tree. Expanding/collapsing a group deliberately
+  // does NOT reset the highlight: the group row keeps its index.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const itemsKey = trigger ? `${trigger.mode}:${trigger.query}` : "";
+  useEffect(() => {
+    const current = itemsRef.current;
+    const firstHit = current.findIndex(
+      (item) => item.kind === "command" || item.matched,
+    );
+    setHighlight(firstHit < 0 ? 0 : firstHit);
+    // A new query starts a fresh tree; forget manual expand/collapse choices.
+    setGroupOverrides((prev) => (Object.keys(prev).length > 0 ? {} : prev));
+  }, [itemsKey, sourceReady]);
 
   const close = useCallback(() => {
     if (triggerKey) setDismissedKey(triggerKey);
@@ -385,7 +399,7 @@ export function useComposerAutocomplete({
       | null => {
       if (!trigger) return null;
       const item = items[index];
-      if (!item) return null;
+      if (!item || item.kind === "group") return null;
       if (item.kind === "path" && item.entry.kind === "file") {
         return {
           ...applyCompletion(value, trigger, ""),
@@ -404,6 +418,56 @@ export function useComposerAutocomplete({
     [trigger, items, value],
   );
 
+  /** Enter / click on a namespace header expands or collapses it in place. */
+  const toggleGroup = useCallback(
+    (index: number) => {
+      const item = items[index];
+      if (!item || item.kind !== "group") return;
+      setHighlight(index);
+      setGroupOverrides((prev) => ({ ...prev, [item.key]: !item.expanded }));
+    },
+    [items],
+  );
+
+  /** ArrowRight / ArrowLeft drive the tree. Returns true when consumed. */
+  const handleTreeKey = useCallback(
+    (key: "ArrowLeft" | "ArrowRight"): boolean => {
+      const item = items[highlight];
+      if (!item) return false;
+      if (key === "ArrowRight") {
+        if (item.kind !== "group") return false;
+        if (!item.expanded) {
+          setGroupOverrides((prev) => ({ ...prev, [item.key]: true }));
+          return true;
+        }
+        if (items[highlight + 1]?.kind === "command") {
+          setHighlight(highlight + 1);
+          return true;
+        }
+        return false;
+      }
+      if (item.kind === "group" && item.expanded) {
+        setGroupOverrides((prev) => ({ ...prev, [item.key]: false }));
+        return true;
+      }
+      if (item.kind === "command" && item.depth > 0) {
+        // Walk back to the namespace header and collapse it.
+        for (let i = highlight - 1; i >= 0; i -= 1) {
+          const parent = items[i];
+          if (parent?.kind === "group") {
+            setGroupOverrides((prev) => ({ ...prev, [parent.key]: false }));
+            setHighlight(i);
+            return true;
+          }
+        }
+      }
+      return false;
+    },
+    [items, highlight],
+  );
+
+  const highlightIsGroup = open && items[highlight]?.kind === "group";
+
   return {
     open,
     mode: open && trigger ? trigger.mode : null,
@@ -411,10 +475,13 @@ export function useComposerAutocomplete({
     items: open ? items : [],
     hasItems: open && items.length > 0,
     highlight,
+    highlightIsGroup,
     setHighlight,
     truncated: open && trigger?.mode === "file" ? (files?.truncated ?? false) : false,
     noWorkspace: open && trigger?.mode === "file" && !hasWorkspace,
     close,
     accept,
+    toggleGroup,
+    handleTreeKey,
   };
 }

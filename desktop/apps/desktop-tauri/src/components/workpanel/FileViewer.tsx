@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { FsReadResult } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
@@ -16,6 +16,7 @@ import {
   type LineCache,
 } from "../../lib/shiki";
 import { IconExternal, IconFileText } from "../icons";
+import { useRevealRange, type RevealRange } from "../../lib/repowiki";
 import { WorkTabEmpty } from "./WorkTabEmpty";
 
 const VIEWER_LINE_CAP = 5000;
@@ -112,7 +113,28 @@ function useThemeMode(): "light" | "dark" {
   );
 }
 
-function HighlightedText({ path, content }: { path: string; content: string }) {
+function HighlightedText({
+  path,
+  content,
+  reveal,
+}: {
+  path: string;
+  content: string;
+  /** Evidence range to highlight and scroll into view (plan §9). */
+  reveal?: RevealRange;
+}) {
+  const preRef = useRef<HTMLPreElement>(null);
+
+  // Re-scroll on every nonce: clicking the same evidence twice must still
+  // bring the row back into view after the user has scrolled away.
+  useEffect(() => {
+    if (!reveal || !preRef.current) return;
+    const row = preRef.current.querySelector<HTMLElement>(
+      `[data-line="${reveal.startLine}"]`,
+    );
+    row?.scrollIntoView({ block: "center" });
+  }, [reveal]);
+
   const mode = useThemeMode();
   const highlightVersion = useSyncExternalStore(
     subscribeHighlighter,
@@ -155,15 +177,25 @@ function HighlightedText({ path, content }: { path: string; content: string }) {
       }));
 
   return (
-    <pre className="file-viewer-code">
-      {rows.map((row) => (
-        <div className="file-viewer-line" key={row.key}>
-          <span className="file-viewer-gutter" aria-hidden>
-            {row.gutter}
-          </span>
-          <span className="file-viewer-source">{row.body}</span>
-        </div>
-      ))}
+    <pre className="file-viewer-code" ref={preRef}>
+      {rows.map((row) => {
+        const highlighted =
+          reveal &&
+          row.gutter >= reveal.startLine &&
+          row.gutter <= reveal.endLine;
+        return (
+          <div
+            className={`file-viewer-line${highlighted ? " is-revealed" : ""}`}
+            data-line={row.gutter}
+            key={row.key}
+          >
+            <span className="file-viewer-gutter" aria-hidden>
+              {row.gutter}
+            </span>
+            <span className="file-viewer-source">{row.body}</span>
+          </div>
+        );
+      })}
       {capped && <div className="file-viewer-cap">…</div>}
     </pre>
   );
@@ -191,6 +223,7 @@ export function FileViewer({
   const [openedPath, setOpenedPath] = useState(path);
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const groupRoots = useAppStore((s) => s.projectGroupRoots);
+  const reveal = useRevealRange(path);
 
   // The header names the file once; the muted hint is its containing folder,
   // which is empty for a root-level file and would only repeat the name.
@@ -261,7 +294,11 @@ export function FileViewer({
             <Markdown source={file.content ?? ""} baseDir={fileDirOf(openedPath)} />
           </div>
         ) : file.kind === "text" ? (
-          <HighlightedText path={path} content={file.content ?? ""} />
+          <HighlightedText
+            path={path}
+            content={file.content ?? ""}
+            reveal={reveal}
+          />
         ) : file.kind === "image" ? (
           <div className="file-viewer-image">
             <img src={file.dataUrl} alt={path} />

@@ -356,6 +356,45 @@ impl McpRuntime {
     }
 }
 
+/// The desktop itself registers exactly one family of MCP records: Repo Wiki.
+/// Match both the id prefix and the argv so a user-created server is never
+/// silently reconfigured (hidden window / redirected stderr).
+fn is_repowiki_record(record: &Value) -> bool {
+    let id = record.get("id").and_then(Value::as_str).unwrap_or("");
+    let has_repowiki_arg = record
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|args| args.iter().any(|v| v.as_str() == Some("repowiki")))
+        .unwrap_or(false);
+    id.starts_with("repowiki-") && has_repowiki_arg
+}
+
+/// Append diagnostics to `<data-dir>/logs/mcp-stderr.log`. The data dir comes
+/// from the record's own `--data-dir` argv (the CLI is launched with the same
+/// value), so the log lands next to the state it describes.
+fn repowiki_stderr_target(record: &Value) -> Option<std::fs::File> {
+    let data_dir = record
+        .get("args")
+        .and_then(Value::as_array)
+        .and_then(|args| {
+            let mut iter = args.iter().filter_map(Value::as_str);
+            while let Some(arg) = iter.next() {
+                if arg == "--data-dir" {
+                    return iter.next().map(std::path::PathBuf::from);
+                }
+            }
+            None
+        })
+        .unwrap_or_else(crate::pigo_bin::repowiki_data_dir);
+    let logs = data_dir.join("logs");
+    std::fs::create_dir_all(&logs).ok()?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(logs.join("mcp-stderr.log"))
+        .ok()
+}
+
 impl Connection {
     async fn connect(record: &Value) -> Result<Self, String> {
         let transport = record
@@ -408,16 +447,35 @@ impl Connection {
             .unwrap_or_default();
         let mut full_args = command_prefix;
         full_args.extend(args);
+        let repowiki = is_repowiki_record(record);
         let mut process = tokio::process::Command::new(&program);
         process
             .args(&full_args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            // stderr would otherwise fill the pipe and stall the server. It is
-            // intentionally not surfaced (the launch contract predates gap 1);
-            // stdout log lines are skipped by the reader instead.
-            .stderr(Stdio::null())
             .kill_on_drop(true);
+        // Every other MCP server keeps stderr on /dev/null: an unread pipe can
+        // fill and stall the process, and the original launch contract never
+        // surfaced diagnostics. Repo Wiki's `pigo repowiki serve --mcp` is the
+        // exception — stdout carries JSON-RPC and all diagnostics go to stderr,
+        // so that stream is appended to a log file instead (plan §8.3 / §13).
+        if repowiki {
+            if let Some(log) = repowiki_stderr_target(record) {
+                process.stderr(Stdio::from(log));
+            } else {
+                process.stderr(Stdio::null());
+            }
+            // A bundled CLI must not flash a console window on Windows when
+            // the GUI app spawns it. Only Repo Wiki records get this flag.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                process.as_std_mut().creation_flags(CREATE_NO_WINDOW);
+            }
+        } else {
+            process.stderr(Stdio::null());
+        }
         // A plugin-declared server never inherits the host environment: it
         // holds provider keys. PATH and process basics still cross or a bare
         // command name could not be found (ADR 0038 §6).

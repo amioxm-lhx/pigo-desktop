@@ -31,6 +31,7 @@ mod plugin_host;
 mod plugin_scaffold;
 mod plugin_surface;
 mod plugins;
+mod pigo_bin;
 mod preview;
 mod proxy;
 mod proxy_test;

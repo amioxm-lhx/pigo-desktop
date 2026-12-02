@@ -13,13 +13,12 @@
   container-name: composer-stack;
 }
 
-/* Thread mode: floating bottom dock. The transcript already reserves the
- * composer's measured height, so a full-width gradient veil is unnecessary
- * and makes the lower half of the conversation look hazy. */
+/* Thread mode: the dock sits in the surface's flow, so the transcript scroller
+ * ends above it instead of running underneath. The reserved-height trick left a
+ * transparent band below the shell through which scrolled text kept showing up. */
 .composer-dock-docked {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
+  position: relative;
+  flex: 0 0 auto;
   padding: 0 24px 16px;
   background: transparent;
 }
