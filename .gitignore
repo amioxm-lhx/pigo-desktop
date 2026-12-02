@@ -67,3 +67,9 @@ book/images/*.pdf
 .workbuddy
 
 desktop/.msvc/
+
+# Local desktop dependency workarounds (machine-specific, never commit)
+desktop/.vendor/
+desktop/Cargo.lock.pre-repowiki.bak
+
+.trae
