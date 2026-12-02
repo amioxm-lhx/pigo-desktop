@@ -7,7 +7,7 @@ import (
 	"github.com/smallnest/pigo/desktop/sidecar/internal/protocol"
 )
 
-// The prompt is assembled here, from Electron main's resolved context only.
+// The prompt is assembled here, from the Tauri shell's resolved context only.
 // pigo's own BuildSystemPrompt is deliberately not used: it would append a
 // host environment block and read AGENTS.md from the sidecar's filesystem,
 // duplicating the desktop's instruction chain and leaking machine state into
@@ -30,7 +30,7 @@ const planModePrompt = "You are in Plan mode. Inspect the workspace and relevant
 const goalModePrompt = "You are in Goal mode. Negotiate what to achieve before any autonomous work: the desired outcome, acceptance criteria that can be objectively checked after execution, and the boundaries you must not cross. Do not use Write or Edit. Bash may mutate files, so use it only when it materially helps understand the goal. Present the contract in your visible text; do not implement changes until it is approved."
 
 // BuildSystemPrompt composes the session's system prompt from PromptParams.
-// Every block is deterministic and comes from Electron main's payload; no
+// Every block is deterministic and comes from the Tauri shell's payload; no
 // pigo defaults or on-disk instruction files participate.
 func BuildSystemPrompt(params protocol.PromptParams) string {
 	parts := []string{identityPrompt, collaborationPrompt, searchReadPrompt, nativeToolCallPrompt, editingWorkflowPrompt}
@@ -139,7 +139,7 @@ type instructionChain struct {
 }
 
 // renderInstructions formats the host-resolved instruction files in the order
-// Electron main returned them.
+// the Tauri shell returned them.
 func renderInstructions(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""

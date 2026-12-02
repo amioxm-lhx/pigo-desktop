@@ -1,10 +1,10 @@
 //! Windows-only global keyboard fallback for shortcuts reserved by the shell.
 //!
-//! Electron's `globalShortcut` uses `RegisterHotKey` on Windows. The shell
+//! The global-shortcut API uses `RegisterHotKey` on Windows, but the system
 //! reserves Alt+Space for the active window system menu, so that API can
 //! reject the launcher's default binding. The low-level hook below is kept
 //! deliberately narrow: it only consumes Alt+Space while enabled and emits
-//! an ordinary host notification for Electron to handle.
+//! an ordinary host notification for the Tauri shell to handle.
 //!
 //! The notify channel is stored as a weak sender. A strong clone would keep
 //! the stdout writer thread alive after stdin EOF, so `serve()` could never
@@ -67,7 +67,7 @@ mod windows {
                     }
                 }
                 // Prevent Windows from opening the active window's system
-                // menu. Electron will show the launcher in response to the
+                // menu. The Tauri shell will show the launcher in response to the
                 // host notification instead.
                 return 1;
             }

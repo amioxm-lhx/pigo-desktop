@@ -1,5 +1,4 @@
-//! Backend resolution and boot sequence, ported from the Electron
-//! `runtime/host.ts` / `runtime/sidecar.ts` / `runtime/lifecycle.ts` flow:
+//! Backend resolution and boot sequence:
 //! spawn host → handshake (protocol 11) → recover inflight messages →
 //! spawn sidecar → configure → supervise both.
 
@@ -152,7 +151,7 @@ pub async fn boot(app: tauri::AppHandle, state: Arc<AppState>) {
         Ok(()) => {
             if handshake(&app, &state.host).await.is_ok() {
                 // Drain host-side recovery before the sidecar can touch
-                // sessions (mirrors the Electron boot order).
+                // sessions before the sidecar starts.
                 let _ = state
                     .host
                     .call("session.recoverInflightMessages", json!({}))
@@ -220,10 +219,9 @@ pub async fn boot(app: tauri::AppHandle, state: Arc<AppState>) {
     }
     state.sidecar.supervise(app.clone(), None);
 
-    // The Electron main waits for renderer readiness before the first
-    // hostStatus; the Tauri shell emits shortly after boot instead — the
-    // renderer also subscribes late, so re-emit on an interval until the
-    // window exists (cheap; payload is tiny).
+    // The shell emits hostStatus shortly after boot rather than waiting for
+    // renderer readiness — the renderer also subscribes late, so re-emit on an
+    // interval until the window exists (cheap; payload is tiny).
     tokio::time::sleep(Duration::from_millis(300)).await;
     emit_host_status(&app, json!({ "ok": state.host.is_available() }));
 }

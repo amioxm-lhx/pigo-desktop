@@ -1,8 +1,7 @@
 //! `pi_desktop_invoke` — the single Tauri command every renderer channel
-//! flows through. Mirrors the Electron `ipc/register.ts` dispatch: pure
-//! proxy rows first (proxy.rs), then local/wrapped handlers, and an explicit
-//! phase-2 marker for channels the Electron main implements that this shell
-//! does not carry yet.
+//! flows through. Dispatch order: pure proxy rows first (proxy.rs), then
+//! local/wrapped handlers, and an explicit phase-2 marker for channels this
+//! shell does not carry yet.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -95,7 +94,7 @@ pub async fn route(
         }
     }
 
-    // Electron ipc handlers often took a bare string id and wrapped it into
+    // Some ipc handlers take a bare string id and wrap it into
     // `{id}` before calling the backend; the renderer still sends the bare
     // string. Normalize for those channels (serde peers reject a bare string
     // where an object is expected).
@@ -196,7 +195,7 @@ pub async fn route(
             }
         }
 
-        // ── updates (electron-updater is phase 2) ─────────────────────────
+        // ── updates (tauri-plugin-updater is phase 2) ─────────────────────
         "pi-desktop/updates/getState" => ok(json!({
             "mode": "disabled",
             "status": "idle",
@@ -240,7 +239,7 @@ pub async fn route(
             agent_execute_approved_plan(&app, state, &params).await
         }
         "pi-desktop/agent/steer" => {
-            // Reduced Electron flow: skip the steeringContext pre-check, take
+            // Reduced turn flow: skip the steeringContext pre-check, take
             // the turn id from our own active-turns map.
             let session_id = params
                 .get("sessionId")
@@ -458,7 +457,7 @@ pub async fn route(
         "pi-desktop/settings/set" => {
             let result = state.host.call("settings.set", params.clone()).await;
             if result.is_ok() {
-                // Re-configure the sidecar like the Electron main does.
+                // Re-configure the sidecar after a settings change.
                 let _ = configure_sidecar(state).await;
             }
             envelope_result("host", result)
@@ -544,7 +543,7 @@ pub async fn route(
             match rows {
                 Ok(mut payload) => {
                     // Inject secrets so the settings page can show which rows
-                    // carry keys (the Electron main does the same).
+                    // carry keys.
                     if let Some(providers) =
                         payload.get_mut("providers").and_then(|p| p.as_array_mut())
                     {
@@ -954,7 +953,7 @@ pub async fn route(
             }
         }
         "pi-desktop/plugin/loadDev" => {
-            // Electron main owned this picker; the renderer sends no path. Ask
+            // The renderer sends no path for this picker. Ask
             // for the plugin directory here, then load it through host-core and
             // reconcile the Node runtime so the plugin is live immediately.
             let Some(path) = native::pick_folders(&app).into_iter().next() else {
@@ -987,8 +986,8 @@ pub async fn route(
         | "pi-desktop/plugin/view/setBounds"
         | "pi-desktop/plugin/view/setVisible" => ok(json!({ "ok": true })),
         "pi-desktop/plugin/createFromTemplate" => {
-            // Electron main called the devkit scaffold after picking a folder;
-            // the shell owns both halves now (spec 07-plugins/10 §2).
+            // Pick the folder and run the devkit scaffold in one step
+            // (spec 07-plugins/10 §2).
             let template = params
                 .get("template")
                 .and_then(Value::as_str)
@@ -1513,7 +1512,7 @@ async fn configure_sidecar(state: &std::sync::Arc<AppState>) -> Result<(), RpcEr
         .map(|_| ())
 }
 
-/// `agent/prompt` — the reduced Electron turn flow: resolve launch, begin a
+/// `agent/prompt` — the reduced turn flow: resolve launch, begin a
 /// durable turn, persist + echo the user message, then hand off to the
 /// sidecar. Regenerate truncation is honored; queueing, plan dispatch and
 /// slash/skill expansion are phase 2.
@@ -1637,8 +1636,8 @@ async fn agent_prompt(app: &AppHandle, state: &std::sync::Arc<AppState>, params:
 
     // Attachments: the persisted UiMessage carries MessageAttachment rows
     // (`ref`, never bytes); the sidecar payload carries `path` plus inlined
-    // base64 for images within the allowed roots (Electron's
-    // preparePromptAttachments, reduced: no blob re-hashing, no vision gate).
+    // base64 for images within the allowed roots (reduced attachment
+    // handling: no blob re-hashing, no vision gate).
     let request_attachments = params
         .get("attachments")
         .and_then(|a| a.as_array())

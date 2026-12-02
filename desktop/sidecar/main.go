@@ -1,7 +1,7 @@
 // Command pigo-desktop-agent is the pigo-based agent sidecar for Pi Desktop.
 //
 // It speaks the same stdio NDJSON JSON-RPC 2.0 protocol as the Node sidecar it
-// is meant to replace, so Electron main and the Rust host-core do not have to
+// is meant to replace, so the Tauri shell and the Rust host-core do not have to
 // change. This is the minimal closed loop: sidecar.configure/health, one
 // session per agent.prompt, host-proxied tools, event streaming, abort/stop.
 package main

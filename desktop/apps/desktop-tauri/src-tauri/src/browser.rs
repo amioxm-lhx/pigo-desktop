@@ -1,10 +1,9 @@
 //! Host-owned browser guest (ADR 0170, Tauri port).
 //!
-//! Electron stacked a `WebContentsView` under plugin chrome. Tauri has no
-//! `WebContentsView`, so the guest is a child webview of the main window that
-//! the chrome positions through `browser/setBounds`. The guest is a singleton:
-//! every chrome shares it, and bounds are clamped before they reach the
-//! platform so a caller cannot cover the chat or composer.
+//! Tauri has no `WebContentsView`, so the guest is a child webview of the main
+//! window that the chrome positions through `browser/setBounds`. The guest is a
+//! singleton: every chrome shares it, and bounds are clamped before they reach
+//! the platform so a caller cannot cover the chat or composer.
 //!
 //! WKWebView and WebKitGTK expose no Chrome DevTools Protocol. The `cdp`
 //! surface is therefore a deny-by-default allowlist implemented over script

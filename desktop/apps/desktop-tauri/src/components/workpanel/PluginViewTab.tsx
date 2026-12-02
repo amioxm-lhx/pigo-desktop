@@ -14,7 +14,6 @@ import { WorkTabEmpty } from "./WorkTabEmpty";
 /**
  * A plugin-contributed work panel view (ADR 0104).
  *
- * Electron composited a main-process `WebContentsView` above this placeholder.
  * The Tauri shell has no native overlay, so the view is an iframe served by
  * the loopback plugin-surface service — the same shape as the browser tab.
  * The host draws the tab chrome; the plugin page lays itself out and talks

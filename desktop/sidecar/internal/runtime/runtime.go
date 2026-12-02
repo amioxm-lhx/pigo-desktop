@@ -15,13 +15,13 @@ import (
 	"github.com/smallnest/pigo/internal/provider"
 )
 
-// Host is the reverse-RPC channel back to Electron main.
+// Host is the reverse-RPC channel back to the Tauri shell.
 type Host interface {
 	Call(ctx context.Context, method string, params any) (json.RawMessage, error)
 	CallInto(ctx context.Context, method string, params any, out any) error
 }
 
-// Emitter publishes one agent event to Electron main.
+// Emitter publishes one agent event to the Tauri shell.
 type Emitter interface {
 	Emit(envelope protocol.EventEnvelope) error
 }

@@ -1,10 +1,10 @@
 //! Node.js plugin JavaScript host.
 //!
 //! Each active plugin runs in its own `node` process (`plugin_host.js`,
-//! embedded below), mirroring the Electron build's one-utilityProcess-per-
-//! plugin isolation. The child speaks NDJSON JSON-RPC over stdio; the reverse
-//! direction lets plugin code reach shell services (`pi.workspace.get`,
-//! `pi.plugin.getSettings`, `pi.ui.showToast`, `pi.themes.upsert`, …).
+//! embedded below), giving each plugin process-level isolation. The child
+//! speaks NDJSON JSON-RPC over stdio; the reverse direction lets plugin code
+//! reach shell services (`pi.workspace.get`, `pi.plugin.getSettings`,
+//! `pi.ui.showToast`, `pi.themes.upsert`, …).
 //!
 //! Node is a runtime dependency of the plugin surface only: without it the
 //! rest of the shell keeps working, plugin processes never start (the list

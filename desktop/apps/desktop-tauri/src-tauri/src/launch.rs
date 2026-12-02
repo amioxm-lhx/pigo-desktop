@@ -1,9 +1,7 @@
-//! Agent runtime launch, ported (reduced) from Electron
-//! `runtime/session-launch.ts` `resolveAgentRuntimeLaunch`: pick provider +
-//! model, resolve the API key, load project instructions, assemble the
-//! sidecarParams for `agent.prompt`.
+//! Agent runtime launch: pick provider + model, resolve the API key, load
+//! project instructions, assemble the sidecarParams for `agent.prompt`.
 //!
-//! Phase-2 reductions vs. the Electron original:
+//! Phase-2 reductions:
 //! - MCP tools are not in `pluginTools` (the user MCP runtime is not ported);
 //!   plugin agent tools are, from the Node plugin runtime.
 //! - subagent catalog and pinned subagent providers are wired; the sidecar
@@ -196,7 +194,7 @@ async fn load_project_instructions(
         return (json!({ "entries": entries }), None);
     };
     // Instruction chain (simplified): the global file plus the project's own
-    // AGENTS.md. The Electron chain also walks ancestor directories.
+    // AGENTS.md; ancestor directory walking is not implemented.
     if let Some(content) = fsops::read_if_exists(&global_instruction_path()) {
         if !content.trim().is_empty() {
             entries.push(json!({ "source": "Global instructions", "content": content }));
@@ -663,8 +661,7 @@ pub async fn resolve_launch(
     })
 }
 
-/// Electron's main wrapped the sidecar health answer in `engineInfo()`, and the
-/// About row prints `${impl} sidecar`. The sidecar reports facts only (ok /
+/// The About row prints `${impl} sidecar`. The sidecar reports facts only (ok /
 /// version / runtimes), so the shell names the engine here instead of adding
 /// fields to the frozen sidecar protocol — without this the row reads
 /// "undefined sidecar".

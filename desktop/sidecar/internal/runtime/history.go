@@ -113,7 +113,7 @@ func snapshotFromDetail(detail *sessionDetail, request historyRequest) historySn
 	}
 	rows := append([]historyMessage(nil), detail.Session.Messages...)
 	rows = truncateHistory(rows, request.TruncateFromID, request.TruncateBefore)
-	// Electron main persists the current user row before it calls agent.prompt;
+	// The Tauri shell persists the current user row before it calls agent.prompt;
 	// that row must not be sent to the model twice.
 	if last := len(rows) - 1; last >= 0 && rows[last].Role == "user" {
 		matches := request.CurrentUserMessageID != "" && rows[last].ID == request.CurrentUserMessageID
@@ -339,7 +339,7 @@ func canonicalJSON(raw json.RawMessage) string {
 	return string(encoded)
 }
 
-// truncateHistory applies the regenerated-turn boundary. When Electron main
+// truncateHistory applies the regenerated-turn boundary. When the Tauri shell
 // already forwarded truncateFromMessageId to host-owned session.truncateFrom,
 // the id is no longer present and the host transcript is already correct; the
 // lookup then leaves the rows untouched rather than failing a valid prompt.

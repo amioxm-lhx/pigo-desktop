@@ -276,7 +276,7 @@ pub(crate) fn handle(ctx: &StaffContext<'_>, method: &str, params: &Value) -> Re
 
         // ---- run binding ---------------------------------------------------
         // The one call that hands key material to the caller, and the reason it
-        // is safe: no IPC channel in the Electron main process registers it, so
+        // is safe: no IPC channel in the Tauri shell registers it, so
         // only the in-process resident driver can reach it (spec 20 section 7).
         "staff.run.binding" => {
             let run_id = required_str(params, "runId")?;

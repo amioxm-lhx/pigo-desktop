@@ -1,8 +1,7 @@
 //! NDJSON JSON-RPC 2.0 client for the two backend child processes
-//! (Rust host-core and the Go agent sidecar), ported from the Electron
-//! `host-process.ts` / `agent-sidecar.ts` semantics: one JSON object per
-//! line, 64 MiB line cap, 130 s default timeout, HOST_OVERLOADED retry
-//! ladder, crash supervision with backoff.
+//! (Rust host-core and the Go agent sidecar): one JSON object per line,
+//! 64 MiB line cap, 130 s default timeout, HOST_OVERLOADED retry ladder,
+//! crash supervision with backoff.
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
@@ -66,8 +65,8 @@ pub struct RpcClient {
     pub binary: std::path::PathBuf,
     env_extra: Vec<(String, String)>,
     env_remove: Vec<String>,
-    /// Host-core answers HOST_OVERLOADED with a retry ladder in the Electron
-    /// main; keep that behaviour here (sidecar never retries).
+    /// Host-core answers HOST_OVERLOADED with a retry ladder; implement it here
+    /// (the sidecar never retries).
     overloaded_retry: bool,
     core: Mutex<Option<Conn>>,
     spawn_lock: AsyncMutex<()>,
@@ -137,8 +136,7 @@ impl RpcClient {
             .kill_on_drop(true);
         // GUI subsystem has no console to inherit; without CREATE_NO_WINDOW
         // Windows allocates a visible console per backend (the two black
-        // boxes). Electron's port used `windowsHide: true` for the same
-        // reason.
+        // boxes), so the child is spawned hidden.
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         for key in &self.env_remove {
@@ -370,7 +368,7 @@ impl RpcClient {
     }
 
     /// Restart supervision: exponential backoff, giving up after more than 3
-    /// crashes inside a 120 s window (mirrors Electron `superviseRestart`).
+    /// crashes inside a 120 s window.
     pub fn supervise(self: &Arc<Self>, app: tauri::AppHandle, on_restart: Option<OnRestart>) {
         let this = self.clone();
         tauri::async_runtime::spawn(async move {

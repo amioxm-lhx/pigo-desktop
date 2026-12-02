@@ -1,5 +1,4 @@
-//! Read-only workspace file panel, ported from Electron `fs-panel.ts` /
-//! `fs-index.ts` / `git-diff.ts`. User-initiated browsing stays inside the
+//! Read-only workspace file panel. User-initiated browsing stays inside the
 //! workspace root plus the scratch/attachments roots and honors the default
 //! ignore subset.
 
@@ -242,7 +241,7 @@ pub fn read_image_data_url(
     }
 }
 
-/// Recursive index with the ignore subset; capped like the Electron one.
+/// Recursive index with the ignore subset; capped at a fixed entry limit.
 pub fn workspace_file_index(root: &Path) -> Value {
     let mut entries: Vec<Value> = Vec::new();
     let mut truncated = false;
@@ -360,7 +359,7 @@ pub fn read_if_exists(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-// ── Composer attachment import (port of electron/main/composer-paste.ts) ──
+// ── Composer attachment import ──
 
 const COMPOSER_MAX_FILES: usize = 20;
 const COMPOSER_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -408,8 +407,8 @@ fn extension_for_mime(mime: &str) -> &'static str {
     }
 }
 
-/// Leaf-name sanitizer: unicode letters/digits plus `._-`, mirroring the
-/// Electron `\p{L}\p{N}._-` collapse.
+/// Leaf-name sanitizer: unicode letters/digits plus `._-`
+/// (`\p{L}\p{N}._-` collapse).
 fn sanitize_leaf_name(raw: &str) -> String {
     let collapsed: String = raw
         .replace('\\', "/")
