@@ -85,6 +85,15 @@ func (d *responsesDriver) StreamCompletion(ctx context.Context, req CompletionRe
 		opts = append(opts, option.WithHeader(key, value))
 	}
 	opts = append(opts, d.clientOpts...)
+	// Responses API puts structured output under `text.format`. Repo Wiki's
+	// semantic-card stage sets response_format (or the explicit text.format
+	// key); the SDK has no typed setter for an arbitrary json_schema shape, so
+	// inject it as a raw JSON field on the request (plan §12 P1).
+	if format, ok := req.Config.Extra["text.format"]; ok && format != nil {
+		opts = append(opts, option.WithJSONSet("text.format", format))
+	} else if format, ok := req.Config.Extra["response_format"]; ok && format != nil {
+		opts = append(opts, option.WithJSONSet("text.format", format))
+	}
 	client := openai.NewClient(opts...)
 
 	params := buildResponsesParams(req)

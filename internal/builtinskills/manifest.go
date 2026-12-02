@@ -70,5 +70,18 @@ func Manifest() []Set {
 			Skills:  goalWorkflowSkills,
 			FS:      skillsFS,
 		},
+		// Repo Wiki ships as its own collection so a Version bump re-triggers
+		// installation for existing users without touching the workflow set
+		// (plan §8.5).
+		{
+			Name:    "repo-wiki",
+			// Bumped for the P1/P2 tool surface (get_dependency_graph,
+			// semantic confidence, overlay/stale rules). A change is required
+			// so existing installs re-bootstrap the updated SKILL.md.
+			Version: "2026-11-29-p1p2",
+			Root:    "skills",
+			Skills:  []string{"repo-wiki"},
+			FS:      skillsFS,
+		},
 	}
 }

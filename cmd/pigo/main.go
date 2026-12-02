@@ -37,6 +37,7 @@ import (
 	"github.com/smallnest/pigo/internal/cli/imcmd"
 	"github.com/smallnest/pigo/internal/cli/pkgcmd"
 	"github.com/smallnest/pigo/internal/cli/repl"
+	"github.com/smallnest/pigo/internal/cli/repowikicmd"
 	"github.com/smallnest/pigo/internal/cli/run"
 	"github.com/smallnest/pigo/internal/cli/sessioncmd"
 	"github.com/smallnest/pigo/internal/cli/tui"
@@ -187,6 +188,14 @@ type cliOptions struct {
 }
 
 func main() {
+	// Repo Wiki (plan §2.3) MUST dispatch before pflag, applyFileConfig,
+	// config.toml, mcp.toml and builtin-skills bootstrap. `serve --mcp` owns
+	// stdout for JSON-RPC and must never load mcp.toml (which would start
+	// another copy of itself). Keep this block first.
+	if len(os.Args) > 1 && os.Args[1] == "repowiki" {
+		os.Exit(repowikicmd.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	// Session subcommands (pigo session export|list, issue #570) dispatch early
 	// like the package-management ones: they are standalone actions that never
 	// touch the interactive/headless flag surface.

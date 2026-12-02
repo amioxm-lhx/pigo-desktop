@@ -142,7 +142,27 @@ func encodeOpenAIRequest(req CompletionRequest) ([]byte, error) {
 	if maxTok := maxOutputTokensFor(req); maxTok > 0 {
 		body["max_tokens"] = maxTok
 	}
+	// Structured output and other provider-specific knobs travel in
+	// StreamConfig.Extra. Only an explicit whitelist is forwarded so a caller
+	// cannot inject arbitrary fields into every request (plan §12 P1).
+	applyExtra(body, req.Config.Extra,
+		"response_format", "tool_choice", "temperature", "top_p", "seed")
 	return json.Marshal(body)
+}
+
+// applyExtra copies an explicit whitelist of provider-specific request fields
+// from StreamConfig.Extra into the outgoing body. Repo Wiki's semantic-card
+// stage asks for a JSON schema here; ordinary chat requests leave Extra empty
+// and keep their existing wire shape.
+func applyExtra(body map[string]any, extra map[string]any, keys ...string) {
+	if len(extra) == 0 {
+		return
+	}
+	for _, key := range keys {
+		if value, ok := extra[key]; ok && value != nil {
+			body[key] = value
+		}
+	}
 }
 
 // openAIReasoningEffort maps the unified ThinkingLevel onto the OpenAI
@@ -373,6 +393,10 @@ func encodeAnthropicRequest(req CompletionRequest, models []Model) ([]byte, erro
 	if tools := encodeAnthropicTools(req.Context.Tools); len(tools) > 0 {
 		body["tools"] = tools
 	}
+	// Anthropic's forced-tool path is `tool_choice`; Repo Wiki uses it when a
+	// model must emit exactly one schema-shaped card instead of prose.
+	applyExtra(body, req.Config.Extra,
+		"tool_choice", "temperature", "top_p", "top_k", "stop_sequences")
 	return json.Marshal(body)
 }
 
