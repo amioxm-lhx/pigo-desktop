@@ -187,6 +187,7 @@ fn global_instruction_path() -> PathBuf {
 async fn load_project_instructions(
     state: &AppState,
     project_path: Option<&str>,
+    session_id: Option<&str>,
 ) -> (Value, Option<String>) {
     let mut entries: Vec<Value> = Vec::new();
     let mut project_memory: Option<String> = None;
@@ -207,9 +208,14 @@ async fn load_project_instructions(
         }
     }
     // Group context enrichment, best effort — it must never block a launch.
+    // The session id is authoritative: a bound session keeps its project even
+    // when the folder is shared with other projects (ADR 0257 section 4).
     if let Ok(context) = state
         .host
-        .call("project.group.context", json!({ "path": project_path }))
+        .call(
+            "project.group.context",
+            json!({ "path": project_path, "sessionId": session_id }),
+        )
         .await
     {
         if context.get("context").is_some_and(|c| !c.is_null()) {
@@ -473,9 +479,10 @@ pub async fn resolve_launch(
             .unwrap_or(false)
     });
 
+    let session_id = str_field(session, "id");
     let project_path = str_field(session, "projectPath").map(String::from);
     let (project_instructions, project_memory) =
-        load_project_instructions(state, project_path.as_deref()).await;
+        load_project_instructions(state, project_path.as_deref(), session_id).await;
 
     // User skills cross as a catalog; the sidecar's local `Skill` tool loads a
     // body on demand from the absolute path the host resolved.

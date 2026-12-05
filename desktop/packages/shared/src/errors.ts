@@ -147,6 +147,12 @@ export const ErrorCodes = {
   // Host-core RPC detail codes (spec 06 §7, 08 §3.1/§3.6). Electron surfaces
   // them unchanged through `AppError.code`.
   INVALID_PARAMS: "INVALID_PARAMS",
+  /**
+   * A `project.group.create` / `project.group.update` primary folder is already
+   * another logical project's primary (ADR 0257 §2). The message names the
+   * owning project; the code is the contract.
+   */
+  PRIMARY_ROOT_CONFLICT: "PRIMARY_ROOT_CONFLICT",
   SESSION_NOT_FOUND: "SESSION_NOT_FOUND",
   HOST_SHUTTING_DOWN: "HOST_SHUTTING_DOWN",
   LIMIT_EXCEEDED: "LIMIT_EXCEEDED",

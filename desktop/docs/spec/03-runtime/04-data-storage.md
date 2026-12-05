@@ -298,6 +298,16 @@ CREATE TABLE projects (
 - The *current* visible workspace is `kv(app, currentProjectId)` — no singleton
   table, no partial-unique flag. Retained tabs do not add more current-project
   fields.
+- A folder may be a root of **several** logical project groups (ADR 0257).
+  `projects` stays "path → one index row"; the many-to-many lives in the group
+  records, so this table gains no relationship table. Only the *primary* slot is
+  exclusive: creating or editing a group whose primary path already belongs to
+  another group fails with `PRIMARY_ROOT_CONFLICT`.
+- Which group owns a session is decided by `sessions.group_id`, not by the
+  folder. When it is null the runtime uses the unique group whose primary path
+  matches, and only then the first claimant. Group instructions and memory stay
+  private to each group even when a folder is shared: nothing merges across
+  projects.
 - Project memory is host-owned in `kv(ns='projectMemory', key=<canonical path>)`
   rather than renderer preferences. It is independent for every project path,
   capped at 32 KiB, and is loaded by Electron main when a project session
@@ -375,11 +385,15 @@ CREATE TABLE sessions (
   pinned      INTEGER NOT NULL DEFAULT 0,
   last_seq    INTEGER NOT NULL DEFAULT 0,      -- current message count / ordinal allocator
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  -- v23 (ADR 0257): logical project this session belongs to. Null means no
+  -- explicit binding, so context falls back to the unique primary-path match.
+  group_id    TEXT
 );
 CREATE INDEX idx_sessions_updated ON sessions(updated_at DESC);
 CREATE INDEX idx_sessions_project ON sessions(project_id) WHERE project_id IS NOT NULL;
 CREATE INDEX idx_sessions_deleted ON sessions(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_sessions_group_id ON sessions(group_id) WHERE group_id IS NOT NULL;
 ```
 
 Plugin imports add a host-owned origin sidecar. It is deliberately separate

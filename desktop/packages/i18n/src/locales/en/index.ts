@@ -1416,6 +1416,8 @@ export const en = {
     createFoldersLabel: "Workspace",
     createComputer: "This computer",
     createPrimary: "Primary",
+    sharedWith: "Also in {{names}}",
+    primaryConflict: "This folder is the primary root of {{name}}",
     createRemoveFolder: "Remove folder",
     createAddFolder: "Add folder",
     createCancel: "Cancel",

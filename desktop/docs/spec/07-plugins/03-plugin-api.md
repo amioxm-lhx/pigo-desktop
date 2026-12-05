@@ -689,6 +689,14 @@ type PluginApiError = {
 
 All API failures throw an error carrying a `code`.
 
+Project **groups** (multiple folders, shared roots) are desktop-only; the
+plugin API's `project.create` only creates or reuses a durable path record. When
+a desktop caller picks another project's primary folder, the desktop rejects it
+with `INVALID_ARGUMENT` whose message starts with `PRIMARY_ROOT_CONFLICT:` and
+names the owning project. Listing a folder as a non-primary root of several
+projects is supported, so `folder already belongs to a project group` is no
+longer returned for plain root repetition.
+
 ## 5. Events (host -> plugin)
 
 ```ts

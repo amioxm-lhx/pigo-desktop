@@ -1409,6 +1409,8 @@ export const zhCN = {
     createFoldersLabel: "工作区",
     createComputer: "此电脑",
     createPrimary: "主要",
+    sharedWith: "同时属于 {{names}}",
+    primaryConflict: "该文件夹已是「{{name}}」的主目录",
     createRemoveFolder: "移除文件夹",
     createAddFolder: "添加文件夹",
     createCancel: "取消",

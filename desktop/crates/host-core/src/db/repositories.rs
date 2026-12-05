@@ -180,6 +180,10 @@ impl Database {
             19 => {}
             20 => {}
             21 => {}
+            // A v22 file still needs no in-place rewrite here: the two steps
+            // below are column-presence based, so they add what is missing and
+            // stamp the newest version themselves.
+            22 => {}
             legacy @ 1..=6 => {
                 let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(conn);
@@ -234,6 +238,22 @@ impl Database {
         // newest version on commit and can leave a database labelled v22
         // without the columns.
         super::migrations::migrate_session_lineage(&conn, path)?;
+        // v22 -> v23 adds `sessions.group_id` (ADR 0257), then binds the rows
+        // that predate it. The backfill only ever fills `NULL`, so it is safe to
+        // re-run on every boot -- and it is meant to: a path that became a new
+        // group's primary after a session was created gets adopted on the next
+        // start instead of drifting into the ordering-dependent fallback. The
+        // count is the only record of that silent rewrite, so it is always
+        // logged when it is non-zero.
+        super::migrations::migrate_session_group_binding(&conn, path)?;
+        let adopted = super::migrations::backfill_session_group_binding(&conn)?;
+        if adopted > 0 {
+            tracing::info!(
+                event = "session.group_binding.adopted",
+                count = adopted,
+                "bound previously unbound sessions to their project group"
+            );
+        }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;

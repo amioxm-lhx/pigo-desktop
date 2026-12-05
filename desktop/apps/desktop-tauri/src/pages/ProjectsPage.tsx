@@ -29,6 +29,7 @@ import {
 import { collectSessionProjects } from "../lib/session-projects";
 import {
   normalizeProjectPath,
+  sessionBelongsToProjectRow,
 } from "../lib/sidebar-session-groups";
 import { ProjectInstructionsDialog } from "../components/ProjectInstructionsDialog";
 import { ProjectMemoryDialog } from "../components/ProjectMemoryDialog";
@@ -48,13 +49,15 @@ type ProjectIndexItem = RecentProject & {
 
 function sessionMatchesIndexProject(
   session: SessionSummary,
-  project: Pick<ProjectIndexItem, "roots" | "path">,
+  project: Pick<ProjectIndexItem, "roots" | "path" | "groupId">,
 ) {
-  const sessionPath = normalizeProjectPath(session.projectPath);
-  return Boolean(
-    sessionPath &&
-      project.roots.some((root) => normalizeProjectPath(root.path) === sessionPath),
-  );
+  // A folder can be a root of several projects (ADR 0257 section 7): "matches
+  // any root" would list one conversation under every project sharing it, so
+  // ownership goes through the shared binding rule instead.
+  return sessionBelongsToProjectRow(session, {
+    groupId: project.groupId,
+    primaryPath: project.path,
+  });
 }
 
 /**

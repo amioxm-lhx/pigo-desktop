@@ -1291,6 +1291,9 @@ fn project_group_update_adjusts_roots_without_orphaning_chats() {
         Some(second.to_string_lossy().into_owned()),
     )
     .unwrap();
+    // A chat that belongs to this project blocks removing its root; a chat that
+    // merely lives on the shared folder but belongs elsewhere does not.
+    crate::sessions::bind_session_group(&db, &session.id, &updated.id).unwrap();
     assert!(db
         .update_project_group(
             &updated.id,
@@ -1315,6 +1318,48 @@ fn project_group_update_adjusts_roots_without_orphaning_chats() {
         .unwrap_err()
         .to_string()
         .contains("still has chats"));
+}
+
+#[test]
+fn removing_a_shared_root_ignores_another_projects_chats() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let a_path = a.to_string_lossy().into_owned();
+    let b_path = b.to_string_lossy().into_owned();
+    let group_a = db
+        .create_project_group("A", &[a_path.clone(), b_path.clone()])
+        .unwrap();
+    let group_b = db.create_project_group("B", &[b_path.clone()]).unwrap();
+
+    // The chat on B belongs to project B; it must not freeze project A's roots.
+    let session = crate::sessions::create_session(
+        &db,
+        Some("B chat".into()),
+        Some("agent".into()),
+        None,
+        None,
+        Some(b_path.clone()),
+    )
+    .unwrap();
+    crate::sessions::bind_session_group(&db, &session.id, &group_b.id).unwrap();
+
+    let updated = db
+        .update_project_group(&group_a.id, "A", &[a_path])
+        .unwrap();
+    assert_eq!(updated.roots.len(), 1);
+    let canonical_b = crate::db::canonical_project_path(&b_path).unwrap();
+    assert!(updated.detached_paths.iter().any(|path| path == &canonical_b));
+    let remaining_b = db
+        .list_project_groups()
+        .unwrap()
+        .into_iter()
+        .find(|group| group.id == group_b.id)
+        .expect("group B still exists");
+    assert_eq!(remaining_b.roots.len(), 1);
 }
 
 #[test]
@@ -1367,6 +1412,347 @@ fn old_path_projects_are_legacy_single_root_groups() {
         .project_group_context_for_path(&root.to_string_lossy())
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn root_can_belong_to_multiple_groups() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    let shared = dir.path().join("shared");
+    for path in [&a, &b, &shared] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+
+    let one = db
+        .create_project_group(
+            "One",
+            &[a.to_string_lossy().into(), shared.to_string_lossy().into()],
+        )
+        .unwrap();
+    let two = db
+        .create_project_group(
+            "Two",
+            &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
+        )
+        .unwrap();
+
+    let mut claimants: Vec<String> = db
+        .groups_claiming_path(&shared.to_string_lossy())
+        .unwrap()
+        .into_iter()
+        .map(|group| group.id)
+        .collect();
+    claimants.sort();
+    let mut expected = vec![one.id, two.id];
+    expected.sort();
+    assert_eq!(claimants, expected);
+
+    // Both claims are durable groups, and `shared` is not projected a third time
+    // as a legacy row on top of them.
+    assert_eq!(db.list_project_groups().unwrap().len(), 2);
+}
+
+#[test]
+fn detached_root_can_be_claimed_by_another_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    let shared = dir.path().join("shared");
+    for path in [&a, &b, &shared] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+
+    let one = db
+        .create_project_group(
+            "One",
+            &[a.to_string_lossy().into(), shared.to_string_lossy().into()],
+        )
+        .unwrap();
+    let one = db
+        .update_project_group(&one.id, "One", &[a.to_string_lossy().into()])
+        .unwrap();
+    assert_eq!(one.detached_paths.len(), 1);
+
+    // Detaching is scoped to `One`; it no longer blocks another project (ADR 0257).
+    let two = db
+        .create_project_group(
+            "Two",
+            &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
+        )
+        .unwrap();
+    let claimants = db.groups_claiming_path(&shared.to_string_lossy()).unwrap();
+    assert_eq!(claimants.len(), 1);
+    assert_eq!(claimants[0].id, two.id);
+}
+
+#[test]
+fn primary_root_stays_unique() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    for path in [&a, &b] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    db.create_project_group("One", &[a.to_string_lossy().into()])
+        .unwrap();
+
+    // The renderer keys project rows by primary path, so the second claim on the
+    // primary slot is rejected with a stable code that names the owner.
+    let error = db
+        .create_project_group(
+            "Two",
+            &[a.to_string_lossy().into(), b.to_string_lossy().into()],
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("PRIMARY_ROOT_CONFLICT"), "got: {error}");
+    assert!(error.contains("One"), "conflict should name the owner: {error}");
+
+    // Sharing the same folder as a *secondary* root stays allowed.
+    let second = db
+        .create_project_group(
+            "Three",
+            &[b.to_string_lossy().into(), a.to_string_lossy().into()],
+        )
+        .unwrap();
+    assert_eq!(
+        second.primary_path,
+        crate::db::canonical_project_path(&b.to_string_lossy()).unwrap()
+    );
+    assert_eq!(second.roots.len(), 2);
+}
+
+#[test]
+fn project_group_for_path_matches_legacy_first_semantics() {
+    let dir = tempfile::tempdir().unwrap();
+    let solo = dir.path().join("solo");
+    let grouped = dir.path().join("grouped");
+    std::fs::create_dir_all(&solo).unwrap();
+    std::fs::create_dir_all(&grouped).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+
+    db.ensure_project(&solo.to_string_lossy(), false).unwrap();
+    let group = db
+        .create_project_group("Group", &[grouped.to_string_lossy().into()])
+        .unwrap();
+
+    // An ungrouped project stays reachable as its legacy projection.
+    let legacy = db
+        .project_group_for_path(&solo.to_string_lossy())
+        .unwrap()
+        .unwrap();
+    assert!(legacy.legacy);
+    let canonical_solo = crate::db::canonical_project_path(&solo.to_string_lossy()).unwrap();
+    assert_eq!(legacy.id, format!("legacy:{canonical_solo}"));
+
+    // For a grouped path the wrapper returns the first (and only) claimant.
+    let claimants = db.groups_claiming_path(&grouped.to_string_lossy()).unwrap();
+    assert_eq!(claimants.len(), 1);
+    assert_eq!(claimants[0].id, group.id);
+    assert_eq!(
+        db.project_group_for_path(&grouped.to_string_lossy())
+            .unwrap()
+            .unwrap()
+            .id,
+        group.id
+    );
+}
+
+#[test]
+fn v22_database_gains_group_binding_and_backfills_by_primary() {
+    let dir = tempfile::tempdir().unwrap();
+    let primary = dir.path().join("primary");
+    let secondary = dir.path().join("secondary");
+    std::fs::create_dir_all(&primary).unwrap();
+    std::fs::create_dir_all(&secondary).unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let db = Database::open(&path).unwrap();
+
+    let group = db
+        .create_project_group(
+            "Bound",
+            &[
+                primary.to_string_lossy().into(),
+                secondary.to_string_lossy().into(),
+            ],
+        )
+        .unwrap();
+    let primary_id = db.ensure_project(&primary.to_string_lossy(), false).unwrap();
+    let secondary_id = db
+        .ensure_project(&secondary.to_string_lossy(), false)
+        .unwrap();
+    for (id, project_id) in [
+        ("bound-on-primary", primary_id),
+        ("bound-on-secondary", secondary_id),
+        ("bound-but-pathless", 0),
+    ] {
+        if project_id != 0 {
+            db.conn()
+                .execute(
+                    "INSERT INTO sessions (id, project_id, created_at, updated_at)
+                     VALUES (?1, ?2, 1, 1)",
+                    rusqlite::params![id, project_id],
+                )
+                .unwrap();
+        }
+    }
+
+    // Rewind to a v22-shaped database: bindings cleared and stamped 22. The
+    // column is left in place because `ALTER TABLE ... DROP COLUMN` is broken on
+    // the system winsqlite3 this crate links against (see
+    // `v21_database_upgrades_to_v22_with_fork_lineage`, which fails for the same
+    // reason); the ALTER path has its own focused test below.
+    db.conn()
+        .execute("UPDATE sessions SET group_id = NULL", [])
+        .unwrap();
+    db.conn().pragma_update(None, "user_version", 22).unwrap();
+    drop(db);
+
+    let db = Database::open(&path).unwrap();
+    assert_eq!(schema_version(db.conn()), SCHEMA_VERSION);
+
+    let group_of = |id: &str| -> Option<String> {
+        db.conn()
+            .query_row(
+                "SELECT group_id FROM sessions WHERE id = ?1",
+                rusqlite::params![id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+    };
+    // A session created on the group's primary lands on that group.
+    assert_eq!(group_of("bound-on-primary").as_deref(), Some(group.id.as_str()));
+    // A session that only sits on a secondary root still resolves to the one
+    // group claiming it.
+    assert_eq!(
+        group_of("bound-on-secondary").as_deref(),
+        Some(group.id.as_str())
+    );
+}
+
+#[test]
+fn group_binding_backfill_leaves_ambiguous_rows_unbound() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    let shared = dir.path().join("shared");
+    for path in [&a, &b, &shared] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+
+    // `shared` is a secondary root of two groups: primary does not match it, and
+    // there are two claimants, so the backfill must refuse to guess.
+    db.create_project_group(
+        "One",
+        &[a.to_string_lossy().into(), shared.to_string_lossy().into()],
+    )
+    .unwrap();
+    db.create_project_group(
+        "Two",
+        &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
+    )
+    .unwrap();
+    let shared_id = db
+        .ensure_project(&shared.to_string_lossy(), false)
+        .unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO sessions (id, project_id, created_at, updated_at)
+             VALUES ('ambiguous', ?1, 1, 1)",
+            rusqlite::params![shared_id],
+        )
+        .unwrap();
+
+    assert_eq!(db.conn().query_row(
+        "SELECT COUNT(*) FROM sessions WHERE id = 'ambiguous' AND group_id IS NULL",
+        [],
+        |row| row.get::<_, i64>(0)
+    )
+    .unwrap(), 1);
+}
+
+#[test]
+fn group_binding_backfill_is_idempotent_and_keeps_existing_bindings() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    std::fs::create_dir_all(&a).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+
+    let group = db
+        .create_project_group("One", &[a.to_string_lossy().into()])
+        .unwrap();
+    let project_id = db.ensure_project(&a.to_string_lossy(), false).unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO sessions (id, project_id, group_id, created_at, updated_at)
+             VALUES ('explicit', ?1, 'other-group', 1, 1)",
+            rusqlite::params![project_id],
+        )
+        .unwrap();
+
+    let first = super::migrations::backfill_session_group_binding(db.conn()).unwrap();
+    let second = super::migrations::backfill_session_group_binding(db.conn()).unwrap();
+    assert_eq!(first, 0, "an explicit binding is never overwritten");
+    assert_eq!(second, 0);
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT group_id FROM sessions WHERE id = 'explicit'",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+        "other-group"
+    );
+    let _ = group;
+}
+
+/// The backfill runs on every `Database::open`, not only while crossing v22 ->
+/// v23 (ADR 0257 §1, fourth write timing). A session created before its path
+/// became a primary is therefore adopted by the next boot instead of being left
+/// to the ordering-dependent fallback forever.
+#[test]
+fn an_ungrouped_session_is_adopted_on_the_boot_after_its_path_becomes_a_primary() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("pi.sqlite");
+    let project_path = dir.path().join("late-primary");
+    std::fs::create_dir_all(&project_path).unwrap();
+    let db = Database::open(&db_path).unwrap();
+    let project_id = db
+        .ensure_project(&project_path.to_string_lossy(), false)
+        .unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO sessions (id, project_id, created_at, updated_at)
+             VALUES ('orphan', ?1, 1, 1)",
+            rusqlite::params![project_id],
+        )
+        .unwrap();
+    // No group claims the path yet, so this boot leaves the row unbound.
+    assert!(group_id_of(&db, "orphan").is_none());
+
+    let group = db
+        .create_project_group("Late", &[project_path.to_string_lossy().into()])
+        .unwrap();
+    drop(db);
+
+    let reopened = Database::open(&db_path).unwrap();
+    assert_eq!(group_id_of(&reopened, "orphan").as_deref(), Some(group.id.as_str()));
+}
+
+fn group_id_of(db: &Database, session_id: &str) -> Option<String> {
+    db.conn()
+        .query_row(
+            "SELECT group_id FROM sessions WHERE id = ?1",
+            rusqlite::params![session_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .unwrap()
 }
 
 #[test]
@@ -1450,4 +1836,149 @@ fn normalize_project_path_strips_extended_length_prefix() {
         normalize_project_path("/home/user/project"),
         Some("/home/user/project".to_string()),
     );
+}
+
+#[test]
+fn group_binding_migration_adds_the_column_index_and_stamp() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    // A minimal pre-v23 file: `sessions` without `group_id`. This is enough for
+    // the migration itself, which only alters `sessions` and reads the version.
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TABLE sessions (id TEXT PRIMARY KEY);")
+        .unwrap();
+    conn.pragma_update(None, "user_version", 22).unwrap();
+
+    super::migrations::migrate_session_group_binding(&conn, &path).unwrap();
+
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(sessions)")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert!(columns.contains(&"group_id".to_string()));
+    let index_exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                            WHERE type = 'index' AND name = 'idx_sessions_group_id')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(index_exists);
+    assert_eq!(schema_version(&conn), SCHEMA_VERSION);
+
+    // Second run is a no-op rather than a duplicate-column error.
+    super::migrations::migrate_session_group_binding(&conn, &path).unwrap();
+}
+
+#[test]
+fn session_context_ignores_list_order_once_bound() {
+    // The regression this guards: `project_group_for_path` picks by
+    // pinned -> last_opened_at -> name. With a folder shared by two projects,
+    // that would let pinning the *other* project silently swap the instructions
+    // an existing conversation receives.
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    let shared = dir.path().join("shared");
+    for path in [&a, &b, &shared] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+
+    let one = db
+        .create_project_group(
+            "One",
+            &[a.to_string_lossy().into(), shared.to_string_lossy().into()],
+        )
+        .unwrap();
+    let two = db
+        .create_project_group(
+            "Two",
+            &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
+        )
+        .unwrap();
+    db.set_project_group_instructions(&one.id, "ONE-RULES").unwrap();
+    db.set_project_group_instructions(&two.id, "TWO-RULES").unwrap();
+
+    let shared_path = shared.to_string_lossy().to_string();
+
+    // `Two` is the most recent, so an unbound lookup finds it first.
+    assert_eq!(
+        db.project_group_context_for_path(&shared_path)
+            .unwrap()
+            .unwrap()
+            .instructions,
+        "TWO-RULES"
+    );
+
+    // A session bound to `One` must keep seeing `One`'s instructions no matter
+    // what happened to recency ordering.
+    let context = db
+        .project_group_context_for_session(Some(&one.id), Some(&shared_path))
+        .unwrap()
+        .unwrap();
+    assert_eq!(context.group_id, one.id);
+    assert_eq!(context.instructions, "ONE-RULES");
+
+    // Even after `Two` is re-touched, the binding still wins.
+    db.rename_project_group(&two.id, "Two renamed").unwrap();
+    assert_eq!(
+        db.project_group_context_for_session(Some(&one.id), Some(&shared_path))
+            .unwrap()
+            .unwrap()
+            .instructions,
+        "ONE-RULES"
+    );
+
+    // And the same group decides containment roots, so context and tool reach
+    // can never disagree.
+    let owning = db
+        .project_group_for_session(Some(&one.id), Some(&shared_path))
+        .unwrap()
+        .unwrap();
+    assert_eq!(owning.id, one.id);
+}
+
+#[test]
+fn unbound_session_context_falls_back_to_the_primary_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    let shared = dir.path().join("shared");
+    for path in [&a, &b, &shared] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+
+    let one = db
+        .create_project_group("One", &[a.to_string_lossy().into()])
+        .unwrap();
+    let two = db
+        .create_project_group(
+            "Two",
+            &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
+        )
+        .unwrap();
+    db.set_project_group_instructions(&one.id, "ONE-RULES").unwrap();
+    db.set_project_group_instructions(&two.id, "TWO-RULES").unwrap();
+
+    // `a` is `One`'s primary, so an unbound session resolves deterministically to
+    // `One` -- not to whichever group happens to sort first.
+    let context = db
+        .project_group_context_for_session(None, Some(&a.to_string_lossy()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(context.group_id, one.id);
+    assert_eq!(context.instructions, "ONE-RULES");
+
+    // A dangling binding is ignored rather than trusted.
+    let dangling = db
+        .project_group_context_for_session(Some("gone"), Some(&a.to_string_lossy()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(dangling.group_id, one.id);
 }

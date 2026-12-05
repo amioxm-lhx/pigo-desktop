@@ -22,6 +22,11 @@ pub struct ScheduledTask {
     pub updated_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_run_at: Option<String>,
+    /// The project this task runs in. Written at creation so a run keeps using
+    /// its own project instead of whatever workspace happens to be open
+    /// (ADR 0257 §3.1). `projects.id`, or `None` for tasks created before v23.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -152,13 +157,14 @@ fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduledTask> {
         created_at: ms_to_ts(row.get(6)?),
         updated_at: ms_to_ts(row.get(7)?),
         last_run_at: row.get::<_, Option<i64>>(8)?.map(ms_to_ts),
+        project_id: row.get(9)?,
     })
 }
 
 const TASK_SELECT: &str =
-    "SELECT id, title, prompt, cadence, config_json, enabled, created_at, updated_at, last_run_at
+    "SELECT id, title, prompt, cadence, config_json, enabled, created_at, updated_at,
+            last_run_at, project_id
      FROM scheduled_tasks";
-
 pub fn list_tasks(db: &Database) -> Result<Vec<ScheduledTask>> {
     let sql = format!("{TASK_SELECT} ORDER BY created_at DESC");
     let mut stmt = db.conn().prepare_cached(&sql)?;
@@ -198,13 +204,26 @@ pub fn create_task(db: &Database, params_json: &Value) -> Result<ScheduledTask> 
     let config_json = config_with_mode(config_value(config_input(params_json)), &mode);
     let id = Uuid::new_v4().to_string();
     let now = now_ms();
+    // Pin the task to the project it was created in (ADR 0257 §3.1). Without
+    // this a run inherits whatever workspace happens to be open, silently
+    // binding the new session to the wrong project.
+    let project_id = match params_json
+        .get("projectPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        Some(path) => Some(db.ensure_project(path, false)?),
+        None => None,
+    };
     db.conn()
         .prepare_cached(
             "INSERT INTO scheduled_tasks
-                (id, title, prompt, cadence, config_json, enabled, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)",
+                (id, title, prompt, cadence, config_json, enabled, project_id,
+                 created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?7)",
         )?
-        .execute(params![id, title, prompt, cadence, config_json, now])?;
+        .execute(params![id, title, prompt, cadence, config_json, project_id, now])?;
     Ok(get_task(db, &id)?.expect("task just inserted"))
 }
 
@@ -219,6 +238,17 @@ pub fn update_task(db: &Database, params_json: &Value) -> Result<Option<Schedule
     let Some(config_json) = updated_config_json(db, id, params_json)? else {
         return Ok(None);
     };
+    // `projectPath` can be re-pointed so a task created before v23 (or in the
+    // wrong project) can be corrected; omitting it keeps the current project.
+    let updated_project = match params_json
+        .get("projectPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        Some(path) => Some(db.ensure_project(path, false)?),
+        None => None,
+    };
     let n = db
         .conn()
         .prepare_cached(
@@ -228,8 +258,9 @@ pub fn update_task(db: &Database, params_json: &Value) -> Result<Option<Schedule
                 cadence = COALESCE(?3, cadence),
                 config_json = ?4,
                 enabled = COALESCE(?5, enabled),
-                updated_at = ?6
-             WHERE id = ?7",
+                project_id = COALESCE(?6, project_id),
+                updated_at = ?7
+             WHERE id = ?8",
         )?
         .execute(params![
             params_json.get("title").and_then(|v| v.as_str()),
@@ -240,6 +271,7 @@ pub fn update_task(db: &Database, params_json: &Value) -> Result<Option<Schedule
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .map(|b| if b { 1 } else { 0 }),
+            updated_project,
             now_ms(),
             id
         ])?;

@@ -53,6 +53,7 @@ export function ProjectEditDialog({
 }) {
   const { t } = useTranslation();
   const [group, setGroup] = useState<ProjectGroupRecord | null>(null);
+  const [groups, setGroups] = useState<ProjectGroupRecord[]>([]);
   const [name, setName] = useState(project.name);
   const [folders, setFolders] = useState<string[]>(
     project.roots?.slice().sort((a, b) => a.position - b.position).map((root) => root.path) ??
@@ -71,6 +72,7 @@ export function ProjectEditDialog({
       .listProjectGroups()
       .then(({ groups }) => {
         if (cancelled) return;
+        setGroups(groups);
         const requestedPath = project.path;
         const resolved = groups.find(
           (candidate) =>
@@ -173,6 +175,18 @@ export function ProjectEditDialog({
     }
   };
 
+  const otherOwnersOf = (path: string) =>
+    groups.filter(
+      (candidate) =>
+        candidate.id !== group?.id &&
+        candidate.roots.some((root) => samePath(root.path, path)),
+    );
+  const foreignPrimaryOf = (path: string) =>
+    groups.find(
+      (candidate) =>
+        candidate.id !== group?.id && samePath(candidate.primaryPath, path),
+    );
+
   const dialog = (
     <div
       className="overlay project-create-dialog-overlay"
@@ -268,6 +282,8 @@ export function ProjectEditDialog({
                 <div className="project-create-dialog-folder-list" role="list">
                   {folders.map((path) => {
                     const primary = samePath(path, primaryPath);
+                    const owners = otherOwnersOf(path);
+                    const foreignPrimary = foreignPrimaryOf(path);
                     return (
                       <div
                         className={`project-create-folder-row${primary ? " is-primary" : ""}`}
@@ -280,6 +296,21 @@ export function ProjectEditDialog({
                         <span className="project-create-folder-copy" title={path}>
                           <span className="project-create-folder-name">{folderName(path)}</span>
                           <span className="project-create-folder-path">{folderParent(path)}</span>
+                          {owners.length > 0 ? (
+                            <span
+                              className={`project-create-folder-shared${
+                                foreignPrimary ? " is-warning" : ""
+                              }`}
+                            >
+                              {foreignPrimary
+                                ? t("project.primaryConflict", {
+                                    name: foreignPrimary.name,
+                                  })
+                                : t("project.sharedWith", {
+                                    names: owners.map((group) => group.name).join(", "),
+                                  })}
+                            </span>
+                          ) : null}
                         </span>
                         {primary ? (
                           <span className="project-create-primary-tag">

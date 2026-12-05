@@ -113,6 +113,10 @@ pub struct SessionSummary {
     /// Message the branch was cut at, when the fork was message-scoped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from_message_id: Option<String>,
+    /// Logical project this session belongs to (ADR 0257). `None` means no
+    /// explicit binding, so the runtime falls back to the primary-path match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
     pub updated_at: String,
     pub created_at: String,
 }
@@ -1053,7 +1057,7 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
 const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
-            s.parent_session_id, s.forked_from_message_id
+            s.parent_session_id, s.forked_from_message_id, s.group_id
      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
@@ -1072,6 +1076,7 @@ fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary>
         created_at: ms_to_ts(row.get(10)?),
         parent_session_id: row.get(11)?,
         forked_from_message_id: row.get(12)?,
+        group_id: row.get(13)?,
     })
 }
 
@@ -1145,6 +1150,115 @@ pub struct SessionCreateOptions {
     pub project_path: Option<String>,
     pub thinking_level: Option<String>,
     pub permission_mode: Option<String>,
+    /// Logical project to bind the session to. Validated against the group's
+    /// roots; `None` leaves the session unbound (ADR 0257).
+    pub group_id: Option<String>,
+}
+
+/// Resolve and validate an explicit session to group binding.
+///
+/// A binding is only accepted when the named group exists, is not the legacy
+/// projection, and lists `project_path` among its roots. Anything else would let
+/// a session claim context it cannot legitimately see.
+pub fn validate_session_group_binding(
+    db: &Database,
+    group_id: &str,
+    project_path: Option<&str>,
+) -> Result<String> {
+    let group_id = group_id.trim();
+    if group_id.is_empty() {
+        return Err(anyhow!("SESSION_GROUP_INVALID: group id must not be blank"));
+    }
+    let Some(group) = db
+        .list_project_groups()?
+        .into_iter()
+        .find(|group| group.id == group_id)
+    else {
+        return Err(anyhow!("SESSION_GROUP_INVALID: project group not found"));
+    };
+    if group.legacy {
+        return Err(anyhow!(
+            "SESSION_GROUP_INVALID: legacy projects use the folder binding"
+        ));
+    }
+    let Some(path) = project_path.map(str::trim).filter(|path| !path.is_empty()) else {
+        return Err(anyhow!(
+            "SESSION_GROUP_INVALID: a bound session needs a project path"
+        ));
+    };
+    let canonical = crate::db::canonical_project_path(path)
+        .ok_or_else(|| anyhow!("SESSION_GROUP_INVALID: project path must not be blank"))?;
+    if !group.roots.iter().any(|root| root.path == canonical) {
+        return Err(anyhow!(
+            "SESSION_GROUP_INVALID: folder is not a root of that project group"
+        ));
+    }
+    Ok(group.id)
+}
+
+/// The non-legacy group whose primary root is `path`, when exactly one exists.
+///
+/// Primary is exclusive across groups (ADR 0257 section 2), so this is
+/// deterministic and never depends on pinned or recent ordering the way
+/// `groups_claiming_path` does. Used as the fallback when no explicit binding
+/// was supplied.
+pub fn primary_group_for_path(db: &Database, path: Option<&str>) -> Result<Option<String>> {
+    let Some(path) = path.map(str::trim).filter(|path| !path.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(canonical) = crate::db::canonical_project_path(path) else {
+        return Ok(None);
+    };
+    let matches: Vec<String> = db
+        .list_project_groups()?
+        .into_iter()
+        .filter(|group| !group.legacy)
+        .filter(|group| {
+            crate::db::canonical_project_path(&group.primary_path).as_deref()
+                == Some(canonical.as_str())
+        })
+        .map(|group| group.id)
+        .collect();
+    Ok(if matches.len() == 1 {
+        Some(matches[0].clone())
+    } else {
+        None
+    })
+}
+
+/// Bind an *unbound* session to a project group.
+///
+/// Rebinding an already-bound session is refused on purpose (ADR 0257 section 3):
+/// the binding is what makes the injected instructions stable, so moving it must
+/// go through `move_session_project_with_binding`, an explicit user action.
+pub fn bind_session_group(
+    db: &Database,
+    session_id: &str,
+    group_id: &str,
+) -> Result<SessionSummary> {
+    let Some(current) = get_session(db, session_id)? else {
+        return Err(anyhow!("session not found: {session_id}"));
+    };
+    if let Some(existing) = current.summary.group_id.as_deref() {
+        if existing == group_id.trim() {
+            return Ok(current.summary);
+        }
+        return Err(anyhow!(
+            "SESSION_GROUP_ALREADY_BOUND: session already belongs to another project group"
+        ));
+    }
+    let resolved = validate_session_group_binding(
+        db,
+        group_id,
+        current.summary.project_path.as_deref(),
+    )?;
+    db.conn()
+        .prepare_cached("UPDATE sessions SET group_id = ?1 WHERE id = ?2 AND group_id IS NULL")?
+        .execute(params![resolved, session_id])?;
+    let Some(updated) = get_session(db, session_id)? else {
+        return Err(anyhow!("session not found: {session_id}"));
+    };
+    Ok(updated.summary)
 }
 
 pub fn create_session_with_thinking(
@@ -1166,6 +1280,7 @@ pub fn create_session_with_thinking(
             project_path,
             thinking_level,
             permission_mode: None,
+            group_id: None,
         },
     )
 }
@@ -1187,6 +1302,7 @@ pub fn create_session_with_options(
         project_path,
         thinking_level,
         permission_mode,
+        group_id,
     } = options;
     let now = now_ms();
     let id = Uuid::new_v4().to_string();
@@ -1207,12 +1323,24 @@ pub fn create_session_with_options(
         Some(id) => db.project_path(id)?,
         None => None,
     };
+    // Validate against the canonical path actually stored, so the group's root
+    // list and the session's project agree on one spelling. Callers that do not
+    // pass a binding still get the deterministic primary owner, so the binding
+    // layer is not bypassed by older renderer/plugin/scheduled code paths.
+    let group_id = match group_id.as_deref() {
+        Some(group_id) => Some(validate_session_group_binding(
+            db,
+            group_id,
+            project_path.as_deref(),
+        )?),
+        None => primary_group_for_path(db, project_path.as_deref())?,
+    };
     db.conn()
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                permission_mode, group_id, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
         )?
         .execute(params![
             id,
@@ -1223,6 +1351,7 @@ pub fn create_session_with_options(
             mode,
             thinking_level,
             permission_mode,
+            group_id,
             now
         ])?;
     Ok(SessionSummary {
@@ -1237,6 +1366,7 @@ pub fn create_session_with_options(
         permission_mode,
         parent_session_id: None,
         forked_from_message_id: None,
+        group_id,
         updated_at: ms_to_ts(now),
         created_at: ms_to_ts(now),
     })
@@ -1452,10 +1582,10 @@ pub fn fork_session_through(
                 "INSERT INTO sessions (
                     id, title, project_id, provider_id, model_id, mode, thinking_level,
                     permission_mode, source, pinned, last_seq, created_at, updated_at,
-                    parent_session_id, forked_from_message_id
+                    parent_session_id, forked_from_message_id, group_id
                  )
                  SELECT ?1, ?2, project_id, provider_id, model_id, mode, thinking_level,
-                        permission_mode, NULL, 0, ?3, ?4, ?4, ?5, ?6
+                        permission_mode, NULL, 0, ?3, ?4, ?4, ?5, ?6, group_id
                  FROM sessions WHERE id = ?5",
             )?
             .execute(params![id, title, records.len() as i64, now, source_id, cut_at])?;
@@ -1486,6 +1616,9 @@ pub fn fork_session_through(
         permission_mode: source.summary.permission_mode,
         parent_session_id: Some(source_id.to_string()),
         forked_from_message_id: cut_at.map(str::to_string),
+        // A fork inherits the source's binding: it continues the same project
+        // context, so dropping it would silently change what the agent is told.
+        group_id: source.summary.group_id.clone(),
         updated_at: created_at.clone(),
         created_at,
     };
@@ -1622,6 +1755,21 @@ pub fn move_session_project(
     id: &str,
     project_path: &str,
 ) -> Result<MoveSessionProjectResult> {
+    move_session_project_with_binding(db, id, project_path, None)
+}
+
+/// Move a session to another project folder and settle its group binding.
+///
+/// An explicit `group_id` is validated against the destination folder. Without
+/// one the binding follows the destination's primary group when that group is
+/// unambiguous and is cleared otherwise: a stale binding must never survive a
+/// move, or the session keeps receiving the previous project's context.
+pub fn move_session_project_with_binding(
+    db: &Database,
+    id: &str,
+    project_path: &str,
+    group_id: Option<&str>,
+) -> Result<MoveSessionProjectResult> {
     if get_session(db, id)?.is_none() {
         return Ok(MoveSessionProjectResult::NotFound);
     }
@@ -1636,9 +1784,20 @@ pub fn move_session_project(
         return Ok(MoveSessionProjectResult::Busy);
     }
     let project_id = db.ensure_project(project_path, false)?;
+    let canonical_path = db.project_path(project_id)?;
+    let resolved_group = match group_id {
+        Some(group_id) => Some(validate_session_group_binding(
+            db,
+            group_id,
+            canonical_path.as_deref(),
+        )?),
+        None => primary_group_for_path(db, canonical_path.as_deref())?,
+    };
     db.conn()
-        .prepare_cached("UPDATE sessions SET project_id = ?1, updated_at = ?2 WHERE id = ?3")?
-        .execute(params![project_id, now_ms(), id])?;
+        .prepare_cached(
+            "UPDATE sessions SET project_id = ?1, group_id = ?2, updated_at = ?3 WHERE id = ?4",
+        )?
+        .execute(params![project_id, resolved_group, now_ms(), id])?;
     let Some(moved) = get_session(db, id)? else {
         return Ok(MoveSessionProjectResult::NotFound);
     };
@@ -2762,11 +2921,15 @@ pub fn import_session(
             }
             "external".to_string()
         });
+        // Imported sessions bind to the destination project's primary group:
+        // the import already resolved a durable project row, and leaving the
+        // session unbound would make its context depend on list ordering.
+        let group_id = primary_group_for_path(db, summary.project_path.as_deref())?;
         tx.prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level, source,
-                last_seq, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                last_seq, group_id, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         )?
         .execute(params![
             summary.id,
@@ -2778,6 +2941,7 @@ pub fn import_session(
             summary.thinking_level,
             source,
             records.len() as i64,
+            group_id,
             ts_to_ms(&summary.created_at),
             ts_to_ms(&summary.updated_at),
         ])?;
@@ -3672,6 +3836,7 @@ mod tests {
             permission_mode: "inherit".into(),
             parent_session_id: None,
             forked_from_message_id: None,
+            group_id: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-02T00:00:00Z".into(),
         };
@@ -3724,6 +3889,7 @@ mod tests {
             permission_mode: "inherit".into(),
             parent_session_id: None,
             forked_from_message_id: None,
+            group_id: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };
@@ -4287,6 +4453,7 @@ mod tests {
             permission_mode: "inherit".into(),
             parent_session_id: None,
             forked_from_message_id: None,
+            group_id: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };

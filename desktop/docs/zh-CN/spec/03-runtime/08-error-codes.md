@@ -54,6 +54,7 @@ type AppError = {
 | `INTERNAL` | 也许 | 意外的内部故障 |
 | `INVALID_ARGUMENT` | 不 | 请求 schema/args 无效，包括错误 file/directory 类型的本机工具路径 |
 | `INVALID_PARAMS` | 不 | host-core RPC 参数校验失败（数字码 `1002`）；sidecar 和渲染器原样透传 |
+| `PRIMARY_ROOT_CONFLICT` | 不 | `project.group.create` / `project.group.update` 选中的 primary 文件夹已是另一个逻辑项目组的 primary；消息带上占用它的项目名（ADR 0257 §2），契约是错误码 |
 | `UNAUTHORIZED` | 不 | capability/auth 边界拒绝呼叫 |
 | `NOT_FOUND` | 不 | 未找到实体 |
 | `SESSION_NOT_FOUND` | 不 | 会话作用域的 RPC（包括 `tools.execute`）点名了主机没有的会话；未知 id 永远不会继承全局工作区 |

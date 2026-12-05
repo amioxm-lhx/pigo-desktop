@@ -27,6 +27,9 @@ export type SessionSummary = {
   parentSessionId?: string;
   /** Message the branch was cut at, when the fork was message-scoped. */
   forkedFromMessageId?: string;
+  /** Logical project this session belongs to (ADR 0257). Absent means no
+   * explicit binding, so the host resolves context by the primary path. */
+  groupId?: string;
   updatedAt: string;
   createdAt: string;
 };

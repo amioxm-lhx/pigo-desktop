@@ -12,6 +12,9 @@ export function ScheduledPage() {
   const selectSession = useAppStore((s) => s.selectSession);
   const setPage = useAppStore((s) => s.setPage);
   const sendPrompt = useAppStore((s) => s.sendPrompt);
+  // Pin the task to the active project so unattended runs keep their context
+  // even when the folder is shared with another project (ADR 0257).
+  const activeProjectPath = useAppStore((s) => s.activeProjectPath);
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -91,6 +94,7 @@ export function ScheduledPage() {
                     prompt: prompt.trim(),
                     cadence,
                     enabled: true,
+                    projectPath: activeProjectPath,
                   });
                   setTitle("");
                   setPrompt("");

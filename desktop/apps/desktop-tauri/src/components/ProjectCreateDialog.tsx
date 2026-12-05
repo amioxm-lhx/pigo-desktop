@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { MAX_PROJECT_NAME_CHARS } from "../lib/sidebar-preferences";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
+import type { ProjectGroupRecord } from "@pi-desktop/shared";
 import { Button, TooltipButton } from "./ui";
 import {
   IconClose,
@@ -40,6 +41,7 @@ export function ProjectCreateDialog() {
   const showToast = useAppStore((state) => state.showToast);
   const [name, setName] = useState("");
   const [folders, setFolders] = useState<string[]>([]);
+  const [groups, setGroups] = useState<ProjectGroupRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -86,6 +88,23 @@ export function ProjectCreateDialog() {
     };
   }, [close, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    // Names of the projects already using a folder, shown inline per row.
+    void api
+      .listProjectGroups()
+      .then(({ groups }) => {
+        if (!cancelled) setGroups(groups);
+      })
+      .catch(() => {
+        if (!cancelled) setGroups([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
   if (!open) return null;
 
   const addFolders = async () => {
@@ -106,9 +125,18 @@ export function ProjectCreateDialog() {
     }
   };
 
+  const ownersOf = (path: string) =>
+    groups.filter((candidate) =>
+      candidate.roots.some((root) => samePath(root.path, path)),
+    );
+  const primaryOwnerOf = (path: string) =>
+    groups.find((candidate) => samePath(candidate.primaryPath, path));
+  const primaryConflict =
+    folders.length > 0 ? primaryOwnerOf(folders[0]) : undefined;
+
   const submit = async () => {
     const trimmedName = name.trim();
-    if (!trimmedName || folders.length === 0 || busyRef.current) return;
+    if (!trimmedName || folders.length === 0 || primaryConflict || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -219,37 +247,57 @@ export function ProjectCreateDialog() {
 
               {folders.length > 0 ? (
                 <div className="project-create-dialog-folder-list" role="list">
-                  {folders.map((path, index) => (
-                    <div
-                      className={`project-create-folder-row${index === 0 ? " is-primary" : ""}`}
-                      key={path}
-                      role="listitem"
-                    >
-                      <span className="project-create-folder-icon" aria-hidden>
-                        <IconFolder size={17} />
-                      </span>
-                      <span className="project-create-folder-copy" title={path}>
-                        <span className="project-create-folder-name">{folderName(path)}</span>
-                        <span className="project-create-folder-path">{folderParent(path)}</span>
-                      </span>
-                      {index === 0 ? (
-                        <span className="project-create-primary-tag">
-                          <IconStar size={11} fill="currentColor" aria-hidden />
-                          {t("project.createPrimary")}
-                        </span>
-                      ) : null}
-                      <TooltipButton
-                        type="button"
-                        className="project-create-folder-remove"
-                        tooltip={t("project.createRemoveFolder")}
-                        ariaLabel={`${t("project.createRemoveFolder")}: ${folderName(path)}`}
-                        disabled={busy}
-                        onClick={() => setFolders((current) => current.filter((item) => item !== path))}
+                  {folders.map((path, index) => {
+                    const owners = ownersOf(path);
+                    const conflictingPrimary =
+                      index === 0 ? primaryOwnerOf(path) : undefined;
+                    return (
+                      <div
+                        className={`project-create-folder-row${index === 0 ? " is-primary" : ""}`}
+                        key={path}
+                        role="listitem"
                       >
-                        <IconX size={15} />
-                      </TooltipButton>
-                    </div>
-                  ))}
+                        <span className="project-create-folder-icon" aria-hidden>
+                          <IconFolder size={17} />
+                        </span>
+                        <span className="project-create-folder-copy" title={path}>
+                          <span className="project-create-folder-name">{folderName(path)}</span>
+                          <span className="project-create-folder-path">{folderParent(path)}</span>
+                          {owners.length > 0 ? (
+                            <span
+                              className={`project-create-folder-shared${
+                                conflictingPrimary ? " is-warning" : ""
+                              }`}
+                            >
+                              {conflictingPrimary
+                                ? t("project.primaryConflict", {
+                                    name: conflictingPrimary.name,
+                                  })
+                                : t("project.sharedWith", {
+                                    names: owners.map((group) => group.name).join(", "),
+                                  })}
+                            </span>
+                          ) : null}
+                        </span>
+                        {index === 0 ? (
+                          <span className="project-create-primary-tag">
+                            <IconStar size={11} fill="currentColor" aria-hidden />
+                            {t("project.createPrimary")}
+                          </span>
+                        ) : null}
+                        <TooltipButton
+                          type="button"
+                          className="project-create-folder-remove"
+                          tooltip={t("project.createRemoveFolder")}
+                          ariaLabel={`${t("project.createRemoveFolder")}: ${folderName(path)}`}
+                          disabled={busy}
+                          onClick={() => setFolders((current) => current.filter((item) => item !== path))}
+                        >
+                          <IconX size={15} />
+                        </TooltipButton>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
 
@@ -279,7 +327,7 @@ export function ProjectCreateDialog() {
             <Button
               type="submit"
               variant="primary"
-              disabled={!name.trim() || folders.length === 0 || busy}
+              disabled={!name.trim() || folders.length === 0 || Boolean(primaryConflict) || busy}
             >
               {busy ? t("project.createSaving") : t("project.createAction")}
             </Button>

@@ -246,6 +246,19 @@
   line-height: var(--leading-compact);
 }
 
+.project-create-folder-shared {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  line-height: var(--leading-compact);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-create-folder-shared.is-warning {
+  color: var(--ds-error);
+}
+
 .project-create-primary-tag {
   display: inline-flex;
   flex: 0 0 auto;

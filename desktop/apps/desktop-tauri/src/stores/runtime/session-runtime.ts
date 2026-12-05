@@ -87,11 +87,15 @@ export type SessionRuntime = {
   readonly runningSessionSince: Map<string, number>;
   beginNavigationIntent: () => number;
   navigationIntentIsCurrent: (intent: number) => boolean;
-  newSessionScopeKey: (projectPath?: string | null) => string;
+  newSessionScopeKey: (
+    projectPath?: string | null,
+    groupId?: string | null,
+  ) => string;
   latestSessionInScope: (
     sessions: SessionSummary[],
     projectPath: string | null,
     sessionMeta: Record<string, SessionMeta>,
+    groupId?: string | null,
   ) => SessionSummary | undefined;
   liveMessageCountForSession: (
     id: string,
@@ -147,6 +151,11 @@ export type SessionRuntime = {
 };
 
 type ToolStart = NonNullable<ReturnType<SessionRuntime["getToolStart"]>>;
+
+/** Group id -> primary path, populated lazily when a session needs workspace
+ * alignment. A group's primary root cannot be reassigned, so entries never go
+ * stale (ADR 0249 / 0257). */
+export const projectGroupPrimaryPaths = new Map<string, string>();
 
 export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime {
   const navigationIntents = createNavigationIntentController();
@@ -416,11 +425,16 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     runningSessionSince,
     beginNavigationIntent: () => navigationIntents.begin(),
     navigationIntentIsCurrent: (intent) => navigationIntents.isCurrent(intent),
-    newSessionScopeKey: (projectPath) =>
-      normalizeProjectPath(projectPath) ?? "<temporary>",
-    latestSessionInScope: (sessions, projectPath, sessionMeta) =>
-      sessions
-        .filter((session) => sessionMatchesProject(session, projectPath))
+    newSessionScopeKey: (projectPath, groupId) =>
+      `${normalizeProjectPath(projectPath) ?? "<temporary>"}::${groupId?.trim() ?? ""}`,
+    latestSessionInScope: (sessions, projectPath, sessionMeta, groupId) => {
+      const targetGroup = groupId?.trim();
+      return sessions
+        .filter((session) =>
+          targetGroup
+            ? session.groupId === targetGroup
+            : sessionMatchesProject(session, projectPath),
+        )
         .sort((a, b) => {
           const aUpdated = Date.parse(a.updatedAt);
           const bUpdated = Date.parse(b.updatedAt);
@@ -428,7 +442,8 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
           const bTime = Number.isFinite(bUpdated) ? bUpdated : 0;
           return bTime - aTime || b.id.localeCompare(a.id);
         })
-        .find((session) => !sessionIsArchived(session.id, sessionMeta)),
+        .find((session) => !sessionIsArchived(session.id, sessionMeta));
+    },
     liveMessageCountForSession: (id, state) =>
       state.activeSessionId === id
         ? state.messages.length

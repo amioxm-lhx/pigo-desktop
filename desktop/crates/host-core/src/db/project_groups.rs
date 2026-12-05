@@ -132,14 +132,97 @@ impl Database {
         Ok(groups)
     }
 
-    pub fn project_group_for_path(&self, path: &str) -> Result<Option<ProjectGroupRecord>> {
+    /// Every group — including the legacy projection — that lists `path` as a root.
+    ///
+    /// Ordering matches [`Self::list_project_groups`] (pinned → last_opened_at →
+    /// name), so `first()` is exactly the answer `project_group_for_path` always
+    /// returned. A folder may belong to several groups (ADR 0257); callers must
+    /// not use this order to decide *context*, only to present choices.
+    pub fn groups_claiming_path(&self, path: &str) -> Result<Vec<ProjectGroupRecord>> {
         let Some(canonical) = canonical_project_path(path) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         Ok(self
             .list_project_groups()?
             .into_iter()
-            .find(|group| group.roots.iter().any(|root| root.path == canonical)))
+            .filter(|group| group.roots.iter().any(|root| root.path == canonical))
+            .collect())
+    }
+
+    /// Compatibility wrapper: the first claimant in list order.
+    pub fn project_group_for_path(&self, path: &str) -> Result<Option<ProjectGroupRecord>> {
+        Ok(self.groups_claiming_path(path)?.into_iter().next())
+    }
+
+    /// The group that owns a session's context and containment roots.
+    ///
+    /// Same resolution order as [`Self::project_group_context_for_session`], so
+    /// the instructions a session receives and the roots its tools may reach are
+    /// always decided by the same group:
+    ///
+    /// 1. an explicit, still-existing non-legacy binding;
+    /// 2. the unique group whose primary root is `path`;
+    /// 3. the first claimant (pre-ADR-0257 behaviour).
+    pub fn project_group_for_session(
+        &self,
+        group_id: Option<&str>,
+        path: Option<&str>,
+    ) -> Result<Option<ProjectGroupRecord>> {
+        if let Some(group_id) = group_id.map(str::trim).filter(|id| !id.is_empty()) {
+            match self.group_by_id(group_id)? {
+                Some(group) if !group.legacy => return Ok(Some(group)),
+                Some(_) => tracing::warn!(
+                    group_id = %group_id,
+                    "session binding points at a legacy project group; treating it as unbound"
+                ),
+                None => tracing::warn!(
+                    group_id = %group_id,
+                    "session binding points at a missing project group; treating it as unbound"
+                ),
+            }
+        }
+        let Some(path) = path.map(str::trim).filter(|path| !path.is_empty()) else {
+            return Ok(None);
+        };
+        if let Some(canonical) = canonical_project_path(path) {
+            let primary = self
+                .list_project_groups()?
+                .into_iter()
+                .filter(|group| !group.legacy)
+                .filter(|group| {
+                    canonical_project_path(&group.primary_path).as_deref()
+                        == Some(canonical.as_str())
+                })
+                .collect::<Vec<_>>();
+            if primary.len() == 1 {
+                return Ok(primary.into_iter().next());
+            }
+        }
+        self.project_group_for_path(path)
+    }
+
+    /// A path may be the primary root of at most one non-legacy group.
+    ///
+    /// The renderer keys project rows by primary path (`openProjects`,
+    /// `projectMeta`, ADR 0236 archive restore), so two groups sharing a primary
+    /// would collapse into a single row. Returns the conflicting group's name.
+    fn primary_root_conflict(
+        &self,
+        path: &str,
+        except_group_id: Option<&str>,
+    ) -> Result<Option<String>> {
+        let Some(canonical) = canonical_project_path(path) else {
+            return Ok(None);
+        };
+        for group in self.list_project_groups()? {
+            if group.legacy || except_group_id.is_some_and(|id| id == group.id.as_str()) {
+                continue;
+            }
+            if canonical_project_path(&group.primary_path).as_deref() == Some(canonical.as_str()) {
+                return Ok(Some(group.name));
+            }
+        }
+        Ok(None)
     }
 
     pub fn create_project_group(&self, name: &str, paths: &[String]) -> Result<ProjectGroupRecord> {
@@ -162,16 +245,19 @@ impl Database {
             if canonical_paths.iter().any(|candidate| candidate == &path) {
                 continue;
             }
-            if self
-                .project_group_for_path(&path)?
-                .is_some_and(|group| !group.legacy)
-            {
-                return Err(anyhow!("folder already belongs to a project group: {path}"));
-            }
+            // A folder may already be a root of other groups (ADR 0257): shared
+            // roots are the whole point, and only the primary slot is exclusive.
             canonical_paths.push(path);
         }
         if canonical_paths.is_empty() {
             return Err(anyhow!("project group requires at least one folder"));
+        }
+        let primary = &canonical_paths[0];
+        if let Some(conflict) = self.primary_root_conflict(primary, None)? {
+            return Err(anyhow!(
+                "PRIMARY_ROOT_CONFLICT: folder is already the primary folder of the project group \
+                 '{conflict}': {primary}"
+            ));
         }
 
         let now = now_ms();
@@ -228,11 +314,6 @@ impl Database {
             if selected.iter().any(|candidate| candidate == &path) {
                 continue;
             }
-            if let Some(other) = self.project_group_for_path(&path)? {
-                if other.id != current.id && !other.legacy {
-                    return Err(anyhow!("folder already belongs to a project group: {path}"));
-                }
-            }
             selected.push(path);
         }
         if !selected.iter().any(|path| path == &primary) {
@@ -240,6 +321,12 @@ impl Database {
         }
         let mut ordered = vec![primary.clone()];
         ordered.extend(selected.into_iter().filter(|path| path != &primary));
+        if let Some(conflict) = self.primary_root_conflict(&primary, Some(&current.id))? {
+            return Err(anyhow!(
+                "PRIMARY_ROOT_CONFLICT: folder is already the primary folder of the project group \
+                 '{conflict}': {primary}"
+            ));
+        }
 
         let removed = current
             .roots
@@ -248,13 +335,21 @@ impl Database {
             .filter(|path| !ordered.iter().any(|candidate| candidate == path))
             .collect::<Vec<_>>();
         for path in &removed {
+            // Only this project's own chats block the edit. A folder shared with
+            // another project must not make this project's root list immutable
+            // (ADR 0257). Unbound (NULL) sessions count only when this project is
+            // the path's primary owner, because that is where fallback resolves
+            // them.
+            let is_primary = canonical_project_path(&current.primary_path).as_deref()
+                == canonical_project_path(path).as_deref();
             let has_sessions: bool = self.conn.query_row(
                 "SELECT EXISTS(
                     SELECT 1 FROM sessions s
                     JOIN projects p ON p.id = s.project_id
                     WHERE p.path = ?1
+                      AND (s.group_id = ?2 OR (s.group_id IS NULL AND ?3 = 1))
                 )",
-                params![path],
+                params![path, current.id, if is_primary { 1_i64 } else { 0_i64 }],
                 |row| row.get(0),
             )?;
             if has_sessions {
@@ -475,13 +570,83 @@ impl Database {
         Ok(content.to_string())
     }
 
+    /// Context for a path when the caller has no session yet (project picker,
+    /// import). Resolution still prefers the unique primary owner before the
+    /// claimant ordering, so a path-only caller cannot silently pick up the
+    /// memory of a project that merely shares the folder (ADR 0257 section 4).
+    /// Agent turns must pass `sessionId` so an explicit binding wins.
     pub fn project_group_context_for_path(
         &self,
         path: &str,
     ) -> Result<Option<ProjectGroupContextRecord>> {
-        let Some(group) = self.project_group_for_path(path)? else {
+        self.project_group_context_for_session(None, Some(path))
+    }
+
+    /// Context for a session, in the one order that keeps it stable.
+    ///
+    /// 1. an explicit, still-existing non-legacy binding wins outright;
+    /// 2. otherwise the unique group whose primary root is `project_path`;
+    /// 3. otherwise the first claimant, which is the pre-ADR-0257 behaviour and
+    ///    is reported to the caller as a fallback.
+    ///
+    /// Rule 2 is what stops an unbound session from drifting: without it,
+    /// pinning another project would silently swap the instructions this
+    /// session receives.
+    pub fn project_group_context_for_session(
+        &self,
+        group_id: Option<&str>,
+        project_path: Option<&str>,
+    ) -> Result<Option<ProjectGroupContextRecord>> {
+        if let Some(group_id) = group_id.map(str::trim).filter(|id| !id.is_empty()) {
+            match self.group_by_id(group_id)? {
+                Some(group) if !group.legacy => return self.context_for_group(group),
+                Some(_) => tracing::warn!(
+                    group_id = %group_id,
+                    "session binding points at a legacy project group; treating it as unbound"
+                ),
+                None => tracing::warn!(
+                    group_id = %group_id,
+                    "session binding points at a missing project group; treating it as unbound"
+                ),
+            }
+        }
+        let Some(path) = project_path.map(str::trim).filter(|path| !path.is_empty()) else {
             return Ok(None);
         };
+        let Some(canonical) = canonical_project_path(path) else {
+            return Ok(None);
+        };
+        let primary = self
+            .list_project_groups()?
+            .into_iter()
+            .filter(|group| !group.legacy)
+            .filter(|group| {
+                canonical_project_path(&group.primary_path).as_deref() == Some(canonical.as_str())
+            })
+            .collect::<Vec<_>>();
+        if primary.len() == 1 {
+            return self.context_for_group(primary.into_iter().next().expect("len checked"));
+        }
+        match self.project_group_for_path(path)? {
+            Some(group) => {
+                if !group.legacy {
+                    tracing::warn!(
+                        path = %canonical,
+                        group_id = %group.id,
+                        "project group context fell back to claimant ordering (no session binding or primary match)"
+                    );
+                }
+                self.context_for_group(group)
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Legacy projections carry no shared context, so they map to `None`.
+    fn context_for_group(
+        &self,
+        group: ProjectGroupRecord,
+    ) -> Result<Option<ProjectGroupContextRecord>> {
         if group.legacy {
             return Ok(None);
         }

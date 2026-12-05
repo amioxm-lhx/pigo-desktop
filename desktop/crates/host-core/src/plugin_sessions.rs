@@ -445,18 +445,24 @@ fn write_and_index(
         &prepared.records,
     )?;
     let indexed = (|| -> Result<()> {
+        let project_path = match prepared.project_id {
+            Some(id) => db.project_path(id)?,
+            None => None,
+        };
+        let group_id = sessions::primary_group_for_path(db, project_path.as_deref())?;
         let tx = db.conn().unchecked_transaction()?;
         tx.execute(
             "INSERT INTO sessions (
-                id, title, project_id, provider_id, model_id, mode,
+                id, title, project_id, group_id, provider_id, model_id, mode,
                 thinking_level, permission_mode, source, last_seq,
                 created_at, updated_at
-            ) VALUES (?1, ?2, ?3, NULL, NULL, 'agent', 'off', 'inherit',
-                       ?4, ?5, ?6, ?7)",
+            ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, 'agent', 'off', 'inherit',
+                       ?5, ?6, ?7, ?8)",
             params![
                 prepared.session_id,
                 prepared.title,
                 prepared.project_id,
+                group_id,
                 source,
                 prepared.records.len() as i64,
                 prepared.created_ms,
@@ -689,17 +695,23 @@ pub fn import_batch(db: &Database, plugin_id: &str, params: &Value) -> Result<Va
     let indexed = (|| -> Result<()> {
         let tx = db.conn().unchecked_transaction()?;
         for item in &prepared {
+            let project_path = match item.project_id {
+                Some(id) => db.project_path(id)?,
+                None => None,
+            };
+            let group_id = sessions::primary_group_for_path(db, project_path.as_deref())?;
             tx.execute(
                 "INSERT INTO sessions (
-                    id, title, project_id, provider_id, model_id, mode,
+                    id, title, project_id, group_id, provider_id, model_id, mode,
                     thinking_level, permission_mode, source, last_seq,
                     created_at, updated_at
-                ) VALUES (?1, ?2, ?3, NULL, NULL, 'agent', 'off', 'inherit',
-                           ?4, ?5, ?6, ?7)",
+                ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, 'agent', 'off', 'inherit',
+                           ?5, ?6, ?7, ?8)",
                 params![
                     item.session_id,
                     item.title,
                     item.project_id,
+                    group_id,
                     source,
                     item.records.len() as i64,
                     item.created_ms,

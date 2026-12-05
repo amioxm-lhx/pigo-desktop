@@ -48,6 +48,7 @@ describe("result helpers", () => {
       "EDIT_NO_CHANGE",
       "EDIT_AMPLIFICATION_LIMIT",
       "MODEL_ALIAS_TOO_LONG",
+      "PRIMARY_ROOT_CONFLICT",
     ] as const;
 
     for (const code of newlyLiveCodes) {
