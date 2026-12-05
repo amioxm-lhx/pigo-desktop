@@ -73,3 +73,5 @@ desktop/.vendor/
 desktop/Cargo.lock.pre-repowiki.bak
 
 .trae
+
+.agents/
