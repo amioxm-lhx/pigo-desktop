@@ -15,6 +15,7 @@ first run and restored before every subsequent run, so the operation is
 idempotent.
 """
 import os
+import re
 import shutil
 import struct
 import sys
@@ -128,19 +129,111 @@ def build_resource_blob(resources, section_rva):
     return bytes(buf)
 
 
-def read_resource_dir(exe_path):
-    with open(exe_path, "rb") as f:
-        data = f.read()
+def _pe_layout(data):
+    """Return (sections, resource_dir_rva_size) for a PE32+ image."""
     if data[:2] != b"MZ":
-        return None, "not a PE file"
+        raise SystemExit("not a PE file")
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     if data[pe:pe + 4] != b"PE\0\0":
-        return None, "bad PE signature"
-    opt = pe + 4 + 20
+        raise SystemExit("bad PE signature")
+    coff = pe + 4
+    nsec = struct.unpack_from("<H", data, coff + 2)[0]
+    size_opt = struct.unpack_from("<H", data, coff + 16)[0]
+    opt = coff + 20
     if struct.unpack_from("<H", data, opt)[0] != 0x20B:
-        return None, "not PE32+"
+        raise SystemExit("not PE32+")
+    sectab = opt + size_opt
+    sections = []
+    for i in range(nsec):
+        s = sectab + i * 40
+        vsize, va, rawsize, rawptr = struct.unpack_from("<IIII", data, s + 8)
+        sections.append((va, vsize, rawptr, rawsize))
     rva, size = struct.unpack_from("<II", data, opt + 112 + 2 * 8)
-    return (rva, size), "resource directory RVA=0x%X size=%d" % (rva, size)
+    return sections, (rva, size)
+
+
+def _rva_to_off(sections, rva):
+    for va, vsize, rawptr, rawsize in sections:
+        if va <= rva < va + max(vsize, rawsize):
+            return rawptr + (rva - va)
+    return None
+
+
+def _resource_entries(data):
+    """Yield (path_tuple, payload) for every leaf of the resource tree."""
+    sections, (rva, _size) = _pe_layout(data)
+    if not rva:
+        return
+    base = _rva_to_off(sections, rva)
+    leaves = []
+
+    def walk(off, path):
+        _c, _t, _maj, _min, nnamed, nid = struct.unpack_from("<IIHHHH", data, off)
+        for i in range(nnamed + nid):
+            name, target = struct.unpack_from("<II", data, off + 16 + i * 8)
+            if target & 0x80000000:
+                walk(base + (target & 0x7FFFFFFF), path + [name])
+            else:
+                drva, dsize, _cp, _res = struct.unpack_from("<IIII", data, base + target)
+                at = _rva_to_off(sections, drva)
+                leaves.append((tuple(path + [name]), bytes(data[at:at + dsize])))
+
+    walk(base, [])
+    for path, payload in leaves:
+        yield path, payload
+
+
+def check_resources(exe_path):
+    """Verify the exe can start at all.
+
+    pigo-desktop imports comctl32!TaskDialogIndirect statically. Without an
+    RT_MANIFEST/1 that asks for Microsoft.Windows.Common-Controls 6.0.0.0 the
+    loader binds comctl32 v5, which has no TaskDialogIndirect, so the process
+    dies before main() with 0xC0000139 and Windows shows
+    "cannot locate the entry point TaskDialogIndirect in <exe>".
+
+    A resource directory that merely exists is not evidence: icons alone leave
+    the bug in place. Only the manifest payload proves it, so inspect that.
+    """
+    with open(exe_path, "rb") as f:
+        data = f.read()
+    try:
+        sections, (rva, size) = _pe_layout(data)
+    except SystemExit as exc:
+        return False, ["FAIL: %s" % exc]
+    if not rva:
+        return False, ["FAIL: exe has no resource directory, so the loader binds "
+                       "comctl32 v5 and startup fails with 0xC0000139 "
+                       "(entry point TaskDialogIndirect not found)"]
+    lines = ["resource directory RVA=0x%X size=%d" % (rva, size)]
+    entries = list(_resource_entries(data))
+    manifest = None
+    for path, payload in entries:
+        if path and path[0] == RT_MANIFEST and len(path) > 1 and path[1] == 1:
+            manifest = payload
+            break
+    if manifest is None:
+        return False, lines + [
+            "FAIL: no RT_MANIFEST/1 resource (icons alone do not enable Common-Controls v6)"
+        ]
+    text = manifest.decode("utf-8", "replace")
+    lines.append("RT_MANIFEST/1: %d bytes" % len(manifest))
+    problems = []
+    if "Microsoft.Windows.Common-Controls" not in text:
+        problems.append("manifest never mentions Microsoft.Windows.Common-Controls")
+    if 'publicKeyToken="6595b64144ccf1df"' not in text:
+        problems.append("manifest lacks the Common-Controls publicKeyToken 6595b64144ccf1df")
+    if not re.search(r'<dependentAssembly>\s*<assemblyIdentity[^>]*'
+                     r'name="Microsoft\.Windows\.Common-Controls"', text) and \
+            not re.search(r'name="Microsoft\.Windows\.Common-Controls"[\s\S]{0,200}?'
+                          r'version="6\.0\.0\.0"', text):
+        problems.append("manifest does not depend on Microsoft.Windows.Common-Controls 6.0.0.0")
+    if problems:
+        return False, lines + ["FAIL: " + p for p in problems]
+    if not any(path and path[0] == RT_GROUP_ICON for path, _ in entries):
+        lines.append("WARN: no RT_GROUP_ICON, the window/tray icon will be blank")
+    lines.append("OK: Common-Controls v6 manifest is embedded, the exe can start")
+    return True, lines
 
 
 def embed(exe_path, manifest_path, icon_path=None):
@@ -243,13 +336,18 @@ def embed(exe_path, manifest_path, icon_path=None):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if not args:
+        raise SystemExit(__doc__)
+    exe = args[0]
+    if "--check" in args:
+        ok, lines = check_resources(exe)
+        for line in lines:
+            print(line)
+        print("RESOURCE-CHECK: " + ("OK" if ok else "FAIL"))
+        sys.exit(0 if ok else 1)
     if len(args) < 2:
         raise SystemExit(__doc__)
-    exe, manifest = args[0], args[1]
-    if "--check" in args:
-        present, detail = read_resource_dir(exe)
-        print(("HAS" if present and present[0] else "NO") + " resource: " + detail)
-        sys.exit(0)
+    manifest = args[1]
     icon = None
     if "--icon" in args:
         icon = args[args.index("--icon") + 1]
