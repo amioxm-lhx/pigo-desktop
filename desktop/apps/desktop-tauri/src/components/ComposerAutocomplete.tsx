@@ -87,7 +87,7 @@ export function ComposerAutocomplete({
           ? `c:${item.command.kind}:${item.command.name}`
           : item.kind === "group"
             ? `g:${item.key}`
-            : `p:${item.entry.path}`,
+            : `p:${item.display}`,
       type: "button" as const,
       role: "option" as const,
       "aria-selected": active,
@@ -167,13 +167,13 @@ export function ComposerAutocomplete({
       );
     }
     const isDir = item.entry.kind === "dir";
-    const name = item.entry.path.split("/").pop() ?? item.entry.path;
+    const name = item.display.split("/").pop() || item.display;
     const displayName = `${name}${isDir ? "/" : ""}`;
     return (
       <button
         {...commonProps}
-        aria-label={`${displayName} — ${item.entry.path}`}
-        title={item.entry.path}
+        aria-label={`${displayName} — ${item.display}`}
+        title={item.display}
         // Rows indent by nesting level so the workspace reads as a tree; the
         // hook supplies the depth, the sheet owns the pixel rhythm.
         data-ac-depth={item.depth}

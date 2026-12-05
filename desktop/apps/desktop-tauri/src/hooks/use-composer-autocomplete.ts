@@ -112,14 +112,45 @@ function filterCommands(
  */
 type FileRow = {
   kind: "path";
+  /** Original entry: `path` is root-relative, `root` is the absolute root. */
   entry: FsIndexEntry;
+  /** Root-prefixed navigation path, so sibling roots never collide. */
+  display: string;
   match: FuzzyMatch;
   depth: number;
   matched: boolean;
 };
 
-function indexPath(entry: FsIndexEntry): string {
-  return entry.path.replace(/\\/g, "/");
+function trimRoot(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+/** Comparison key for root identity: separators, trailing slash, case. */
+function normalizeRoot(path: string): string {
+  return trimRoot(path).toLowerCase();
+}
+
+/** Leaf folder name shown as the root prefix in the menu ("demo2"). */
+function rootLabel(root: string): string {
+  const normalized = trimRoot(root);
+  const at = normalized.lastIndexOf("/");
+  return at < 0 ? normalized : normalized.slice(at + 1) || normalized;
+}
+
+/**
+ * What the menu shows and navigates by: "<root label>/<root-relative path>".
+ * A logical project's roots are separate directories, so without the prefix a
+ * file reachable from two roots would render as one indistinguishable row.
+ */
+/** None of the menu's paths may carry native separators or a leading slash. */
+function normalizeRelPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+function displayPath(entry: FsIndexEntry): string {
+  const label = rootLabel(entry.root);
+  const path = normalizeRelPath(entry.path);
+  return path ? `${label}/${path}` : label;
 }
 
 function parentPath(path: string): string {
@@ -133,14 +164,14 @@ function leafPath(path: string): string {
 
 /** Tree preorder: parent before child, directories before files, then A→Z. */
 function compareFileRows(left: FileRow, right: FileRow): number {
-  const leftParent = parentPath(indexPath(left.entry)).toLowerCase();
-  const rightParent = parentPath(indexPath(right.entry)).toLowerCase();
+  const leftParent = parentPath(left.display).toLowerCase();
+  const rightParent = parentPath(right.display).toLowerCase();
   if (leftParent !== rightParent) return leftParent < rightParent ? -1 : 1;
   if (left.entry.kind !== right.entry.kind) {
     return left.entry.kind === "dir" ? -1 : 1;
   }
-  const leftLeaf = leafPath(indexPath(left.entry)).toLowerCase();
-  const rightLeaf = leafPath(indexPath(right.entry)).toLowerCase();
+  const leftLeaf = leafPath(left.display).toLowerCase();
+  const rightLeaf = leafPath(right.display).toLowerCase();
   return leftLeaf < rightLeaf ? -1 : leftLeaf > rightLeaf ? 1 : 0;
 }
 
@@ -152,55 +183,88 @@ function selectScopedRows(
   const lowered = scope.toLowerCase();
   const rows: FileRow[] = [];
   for (const entry of entries) {
-    const path = indexPath(entry);
-    if (!path.toLowerCase().startsWith(lowered)) continue;
+    const display = displayPath(entry);
+    if (!display.toLowerCase().startsWith(lowered)) continue;
     // Direct children only: everything below this level comes from drilling.
-    if (path.slice(scope.length).includes("/")) continue;
-    const match = fuzzyMatchPath(filter, path, entry.kind);
+    if (display.slice(scope.length).includes("/")) continue;
+    const match = fuzzyMatchPath(filter, display, entry.kind);
     if (!match) continue;
     rows.push({
       kind: "path",
-      entry: { ...entry, path },
+      entry,
+      display,
       match,
-      depth: path.split("/").length - 1,
+      depth: display.split("/").length - 1,
       matched: true,
     });
   }
   return rows.sort(compareFileRows).slice(0, MAX_FILE_ITEMS);
 }
 
-function selectGlobalRows(entries: FsIndexEntry[], query: string): FileRow[] {
-  const matched: Array<{ entry: FsIndexEntry; match: FuzzyMatch }> = [];
+/**
+ * A bare "@" opens on the registered roots themselves. The index holds file
+ * entries, not the roots, so these rows are synthesized from `entry.root`;
+ * accepting one types `@demo2/` and drills into that root.
+ */
+function selectRootRows(entries: FsIndexEntry[]): FileRow[] {
+  const seen = new Map<string, FsIndexEntry>();
   for (const entry of entries) {
-    const path = indexPath(entry);
-    const match = fuzzyMatchPath(query, path, entry.kind);
-    if (match) matched.push({ entry: { ...entry, path }, match });
+    const key = rootLabel(entry.root).toLowerCase();
+    if (key && !seen.has(key)) {
+      seen.set(key, { path: "", root: entry.root, kind: "dir" });
+    }
+  }
+  return [...seen.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([, entry]) => ({
+      kind: "path" as const,
+      entry,
+      display: rootLabel(entry.root),
+      match: { score: 0, ranges: [] },
+      depth: 0,
+      matched: true,
+    }));
+}
+
+function selectGlobalRows(entries: FsIndexEntry[], query: string): FileRow[] {
+  const matched: Array<{
+    entry: FsIndexEntry;
+    display: string;
+    match: FuzzyMatch;
+  }> = [];
+  for (const entry of entries) {
+    const display = displayPath(entry);
+    const match = fuzzyMatchPath(query, display, entry.kind);
+    if (match) matched.push({ entry, display, match });
   }
   // The index can hold thousands of entries while the menu shows at most
   // MAX_FILE_ITEMS, so only the bounded top slice is ever ordered.
-  const best = selectBestMatches(matched, MAX_FILE_ITEMS, ({ entry, match }) => ({
-    score: match.score,
-    text: entry.path,
-  }));
+  const best = selectBestMatches(
+    matched,
+    MAX_FILE_ITEMS,
+    ({ display, match }) => ({ score: match.score, text: display }),
+  );
 
   const rows = new Map<string, FileRow>();
-  for (const { entry, match } of best) {
-    const segments = entry.path.split("/");
+  for (const { entry, display, match } of best) {
+    const segments = display.split("/");
     for (let index = 1; index < segments.length; index += 1) {
       const ancestor = segments.slice(0, index).join("/");
       if (rows.has(ancestor)) continue;
       rows.set(ancestor, {
         kind: "path",
-        entry: { path: ancestor, kind: "dir" },
+        entry: { path: "", root: entry.root, kind: "dir" },
+        display: ancestor,
         match: { score: 0, ranges: [] },
         depth: index - 1,
         matched: false,
       });
     }
     // A matched directory replaces the context row an earlier hit created.
-    rows.set(entry.path, {
+    rows.set(display, {
       kind: "path",
       entry,
+      display,
       match,
       depth: segments.length - 1,
       matched: true,
@@ -219,10 +283,22 @@ function selectFileRows(entries: FsIndexEntry[], query: string): AutocompleteIte
       normalized.slice(slash + 1),
     );
   }
-  // A bare "@" starts at the workspace root: the top level only, so opening
-  // the menu is browsing the tree rather than dumping every indexed file.
-  if (normalized === "") return selectScopedRows(entries, "", "");
+  // A bare "@" opens on the registered roots, not on every indexed file.
+  if (normalized === "") return selectRootRows(entries);
   return selectGlobalRows(entries, normalized);
+}
+
+/**
+ * The prompt-facing path for an accepted file.
+ *
+ * Relative references resolve against the session's primary root only, so a
+ * file under any other registered root must be named by absolute path —
+ * otherwise the agent would look for it inside the primary root and miss.
+ */
+function referencePath(entry: FsIndexEntry, primaryRoot: string): string {
+  const path = normalizeRelPath(entry.path);
+  if (normalizeRoot(entry.root) === normalizeRoot(primaryRoot)) return path;
+  return `${trimRoot(entry.root)}/${path}`;
 }
 
 /**
@@ -404,18 +480,18 @@ export function useComposerAutocomplete({
         return {
           ...applyCompletion(value, trigger, ""),
           fileReference: {
-            path: item.entry.path,
-            name: fileReferenceLabel(item.entry.path),
+            path: referencePath(item.entry, workspaceKey),
+            name: fileReferenceLabel(item.display),
           },
         };
       }
       const insert =
         item.kind === "command"
           ? formatCommandInsert(item.command.name)
-          : formatFileInsert(item.entry.path, item.entry.kind);
+          : formatFileInsert(item.display, item.entry.kind);
       return applyCompletion(value, trigger, insert);
     },
-    [trigger, items, value],
+    [trigger, items, value, workspaceKey],
   );
 
   /** Enter / click on a namespace header expands or collapses it in place. */

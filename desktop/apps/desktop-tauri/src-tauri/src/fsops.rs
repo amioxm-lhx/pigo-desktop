@@ -13,7 +13,8 @@ use crate::envelope::{self, err};
 
 const MAX_TEXT_BYTES: u64 = 512 * 1024;
 const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
-const FS_INDEX_MAX_ENTRIES: usize = 8000;
+/// Total "@" menu index budget, shared by every root of a logical project.
+const FS_INDEX_MAX_ENTRIES: usize = 16_000;
 
 const IGNORED_NAMES: &[&str] = &[
     ".git",
@@ -241,8 +242,13 @@ pub fn read_image_data_url(
     }
 }
 
-/// Recursive index with the ignore subset; capped at a fixed entry limit.
-pub fn workspace_file_index(root: &Path) -> Value {
+/// Recursive index of one root, capped at `limit` entries.
+///
+/// Every entry carries the absolute `root` it was walked from. The renderer
+/// needs that to rebuild an absolute prompt reference for a non-primary root,
+/// and rebuilding it from data beats parsing the root's display label.
+pub fn workspace_file_index(root: &Path, limit: usize) -> Value {
+    let root_label = root.to_string_lossy().replace('\\', "/");
     let mut entries: Vec<Value> = Vec::new();
     let mut truncated = false;
     let mut stack = vec![root.to_path_buf()];
@@ -251,7 +257,7 @@ pub fn workspace_file_index(root: &Path) -> Value {
             continue;
         };
         for entry in read_dir.flatten() {
-            if entries.len() >= FS_INDEX_MAX_ENTRIES {
+            if entries.len() >= limit {
                 truncated = true;
                 break;
             }
@@ -266,13 +272,41 @@ pub fn workspace_file_index(root: &Path) -> Value {
                 .strip_prefix(root)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_else(|_| name.clone());
-            entries.push(json!({ "path": rel, "kind": if is_dir { "dir" } else { "file" } }));
+            entries.push(json!({
+                "path": rel,
+                "root": root_label.as_str(),
+                "kind": if is_dir { "dir" } else { "file" },
+            }));
             if is_dir {
                 stack.push(entry.path());
             }
         }
         if truncated {
             break;
+        }
+    }
+    json!({ "entries": entries, "truncated": truncated })
+}
+
+/// Index every root of a logical project, splitting the entry budget evenly.
+///
+/// A shared budget keeps the total snapshot bounded, and the even split stops
+/// one huge root from consuming the slice its siblings need.
+pub fn workspace_file_index_multi(roots: &[PathBuf]) -> Value {
+    let per_root = (FS_INDEX_MAX_ENTRIES / roots.len().max(1)).max(1);
+    let mut entries: Vec<Value> = Vec::new();
+    let mut truncated = false;
+    for root in roots {
+        let index = workspace_file_index(root, per_root);
+        if let Some(list) = index.get("entries").and_then(Value::as_array) {
+            entries.extend(list.iter().cloned());
+        }
+        if index
+            .get("truncated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            truncated = true;
         }
     }
     json!({ "entries": entries, "truncated": truncated })

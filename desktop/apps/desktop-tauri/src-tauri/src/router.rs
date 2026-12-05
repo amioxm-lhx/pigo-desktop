@@ -818,11 +818,23 @@ pub async fn route(
             }
         }
         "pi-desktop/fs/index" => {
-            let root = workspace_root(state).await;
-            match root {
-                None => ok(json!({ "entries": [], "truncated": false })),
-                Some(root) => ok(fsops::workspace_file_index(Path::new(&root))),
+            // The "@" menu covers every root of the session's logical project,
+            // not just the primary one. Scratch and attachment directories are
+            // readable by other endpoints but are not project sources, so they
+            // stay out of this index.
+            let Some(primary) = workspace_root(state).await else {
+                return ok(json!({ "entries": [], "truncated": false }));
+            };
+            let mut roots = vec![PathBuf::from(&primary)];
+            for member in group_workspace_roots(state, Some(Path::new(&primary))).await {
+                if !roots
+                    .iter()
+                    .any(|known| canonical_key(known) == canonical_key(&member))
+                {
+                    roots.push(member);
+                }
             }
+            ok(fsops::workspace_file_index_multi(&roots))
         }
 
         // ── pulls (gh pr list port is phase 2) ───────────────────────────

@@ -39,6 +39,14 @@ export type AutocompleteItem =
   | {
       kind: "path";
       entry: FsIndexEntry;
+      /**
+       * Display/navigation path: the root's leaf name followed by
+       * `entry.path` ("demo2/src/foo.ts"). Tree building, fuzzy matching and
+       * row labels all use this, so two identically named files under
+       * different roots stay distinguishable. It is deliberately NOT the path
+       * inserted into the prompt — accepting a file resolves `entry.root`.
+       */
+      display: string;
       match: FuzzyMatch;
       /** Nesting level in the workspace tree; the menu indents by this. */
       depth: number;

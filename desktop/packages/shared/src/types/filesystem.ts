@@ -41,9 +41,20 @@ export type ProjectMemoryEntry = {
   content: string;
 };
 
-/** Workspace-relative entry of the `fs/index` snapshot for the "@" menu (D124). */
+/**
+ * One entry of the `fs/index` snapshot for the "@" menu (D124).
+ *
+ * A logical project may own several roots; the index walks every registered
+ * root, so `path` stays relative to its own `root`. The menu prefixes the
+ * root's leaf name for display, while an absolute-path reference (needed for
+ * any non-primary root) is rebuilt from `root` + `path` rather than by string
+ * surgery on that display label.
+ */
 export type FsIndexEntry = {
+  /** Path relative to `root`, "/"-separated and without a leading slash. */
   path: string;
+  /** Absolute path of the registered project root this entry came from. */
+  root: string;
   kind: "dir" | "file";
 };
 
