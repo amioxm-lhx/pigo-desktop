@@ -59,10 +59,21 @@ func (s *Session) withProviderRetry(inner provider.StreamFn) provider.StreamFn {
 
 			classified := classifyAgentError(err)
 			if classified.Code == "CONTEXT_TOO_LARGE" {
-				// One compaction attempt per turn. A successful compaction rewrites
-				// the live context and the LLM view, then the request is rebuilt.
-				if s.claimOverflowCompaction() && s.compactOverflow(ctx, &llm) {
-					continue
+				// One recovery attempt per turn. Compaction is the preferred path
+				// (it installs a durable checkpoint and models the window); when
+				// summarization is unavailable or fails, shorten the outgoing
+				// request instead of surfacing a dead-end error.
+				if s.claimOverflowCompaction() {
+					if s.compactOverflow(ctx, &llm) {
+						// A summary can still land just above the window on a small
+						// model; trim the request if the estimate says we are nearly
+						// full again.
+						s.emergencyTrim(ctx, &llm, false)
+						continue
+					}
+					if _, _, trimmed := s.emergencyTrim(ctx, &llm, true); trimmed {
+						continue
+					}
 				}
 				return nil, err
 			}

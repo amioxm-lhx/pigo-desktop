@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -232,6 +233,8 @@ func NewSession(
 				Registry:       registry,
 				BeforeToolCall: session.beforeToolCall,
 				AfterToolCall:  session.afterToolCall,
+				CrushResult:    crushResult,
+				SpillResult:    newResultSpiller(os.Getenv("PI_DESKTOP_DATA_DIR"), session.sessionID),
 			},
 		},
 		EventBuffer:  64,
