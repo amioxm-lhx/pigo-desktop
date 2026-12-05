@@ -207,7 +207,12 @@ may be retained while exactly one workspace supplies the visible shell context.
   additional folders can be added through the native multi-selection picker or
   removed individually. Saving updates the host-owned group while preserving
   the normalized paths, workspace identity, sessions, transcripts, and on-disk
-  folders. A folder with existing chats cannot be removed.
+  folders. A folder may also be a root of other projects (ADR 0257), so the
+  editor names those projects inline instead of refusing the folder. Only the
+  primary slot is exclusive: choosing a primary that another project already
+  owns fails with `PRIMARY_ROOT_CONFLICT` naming that project. Detaching a root
+  is blocked by **this** project's bound conversations, not by another
+  project's.
 - **Pin** toggles presentation priority. Pinned projects/conversations appear
   before unpinned rows within the selected secondary order. In the sidebar, a
   pinned project replaces its Folder glyph with a filled accent Star so its

@@ -673,12 +673,24 @@ export function Sidebar({
       add(path, record?.name, record?.branch, true);
     }
     if (workspace?.path) add(workspace.path, workspace.name, workspace.branch, true);
+    // A session whose folder is shared by several projects must land on the row
+    // its binding names, not on whichever row happens to own that path; and a
+    // session sitting on a secondary root has no row keyed by its own path at
+    // all (ADR 0257 section 7). Resolve the owning primary path first.
+    const primaryPathByGroupId = new Map<string, string>();
+    for (const group of durableProjects) {
+      const primary = normalizeProjectPath(group.primaryPath);
+      if (group.id && primary) primaryPathByGroupId.set(group.id, primary);
+    }
     for (const session of filtered) {
       const sessionPath = normalizeProjectPath(session.projectPath);
       if (!sessionPath) continue;
+      const groupPrimary = session.groupId
+        ? primaryPathByGroupId.get(session.groupId.trim())
+        : undefined;
       // A closed project remains discoverable in Projects, but its historical
       // sessions must not recreate a sidebar tab that the user just closed.
-      const entry = byPath.get(sessionPath);
+      const entry = byPath.get(groupPrimary ?? sessionPath);
       if (entry) entry.sessions.push(session);
     }
     const result = [...byPath.values()].filter(
@@ -732,6 +744,7 @@ export function Sidebar({
     displayProjectSort,
     sessionMeta,
     compareSessions,
+    durableProjects,
   ]);
 
   // Look up project entries by normalized path so session rows can fetch the
@@ -1264,7 +1277,10 @@ export function Sidebar({
     }
   };
 
-  const createSession = async (options?: { projectPath?: string | null }) => {
+  const createSession = async (options?: {
+    projectPath?: string | null;
+    groupId?: string | null;
+  }) => {
     try {
       await newSession(options);
       focusComposer();
@@ -1274,7 +1290,13 @@ export function Sidebar({
   };
 
   const createProjectSession = async (path: string) => {
-    await createSession({ projectPath: path });
+    // The row is keyed by the project's primary path; hand its id over so the
+    // session binds to this project even when the folder is shared (ADR 0257).
+    const key = normalizeProjectPath(path);
+    const group = durableProjects.find(
+      (candidate) => normalizeProjectPath(candidate.primaryPath) === key,
+    );
+    await createSession({ projectPath: path, groupId: group?.id ?? null });
   };
 
   const openProjectPicker = async () => {
@@ -1930,14 +1952,14 @@ export function Sidebar({
               data-action="edit-project"
               onClick={() => {
                 closeMenus(false);
+                // A folder can be a root of several projects, so "primary or any
+                // root" no longer identifies one row (ADR 0257 section 7). Rows
+                // are keyed by primary path, and primary is exclusive across
+                // groups, so matching the primary path is unambiguous.
                 const entryKey = normalizeProjectPath(entry.path);
-                const group = durableProjects.find((g) => {
-                  const gKey = normalizeProjectPath(g.primaryPath);
-                  if (gKey && gKey === entryKey) return true;
-                  return g.roots.some(
-                    (root) => normalizeProjectPath(root.path) === entryKey,
-                  );
-                });
+                const group = durableProjects.find(
+                  (g) => normalizeProjectPath(g.primaryPath) === entryKey,
+                );
                 setEditProjectFor({
                   path: group?.primaryPath ?? entry.path,
                   name: group?.name ?? entry.name,

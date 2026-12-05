@@ -2,6 +2,11 @@ use super::*;
 
 const AUDIT_RETENTION_MS: i64 = 90 * 24 * 3600 * 1000;
 const TASK_RUNS_KEEP: i64 = 100;
+/// Partial index over explicit session→project bindings (ADR 0257). Shared by
+/// the migration and its already-current branch so the two cannot drift.
+const SESSION_GROUP_BINDING_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS idx_sessions_group_id ON sessions(group_id)
+       WHERE group_id IS NOT NULL;";
 
 impl Database {
     pub(crate) fn boot_maintenance(&self) -> Result<()> {
@@ -804,4 +809,132 @@ pub(crate) fn migrate_session_lineage(conn: &Connection, path: &Path) -> Result<
         )
     })?;
     Ok(())
+}
+
+/// v22 -> v23: give every session a place to record the project it belongs to.
+///
+/// A folder may now be a root of several logical projects (ADR 0257), so the
+/// project can no longer be inferred from the session path. `group_id` stores
+/// the decision instead; `NULL` means "no explicit binding, fall back".
+///
+/// Checked by column presence rather than by `user_version`, for the same
+/// reason as the lineage step above: earlier steps stamp the newest version on
+/// commit and can leave a database labelled before its columns exist.
+pub(crate) fn migrate_session_group_binding(conn: &Connection, path: &Path) -> Result<()> {
+    if has_column(conn, "sessions", "group_id")? {
+        // The column is already there: either an earlier boot of this build
+        // interrupted itself, or a staff step stamped the newest version ahead
+        // of it. Nothing is rewritten, so there is nothing to back up -- but the
+        // index and the version label still have to agree with the schema, or a
+        // database labelled v22 would re-enter the migration chain on every boot.
+        conn.execute_batch(SESSION_GROUP_BINDING_INDEX)?;
+        let current: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if current != crate::db::SCHEMA_VERSION {
+            conn.pragma_update(None, "user_version", crate::db::SCHEMA_VERSION)?;
+        }
+        return Ok(());
+    }
+    let current: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let backup = create_migration_backup(conn, path, current)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch("ALTER TABLE sessions ADD COLUMN group_id TEXT;")?;
+    tx.execute_batch(SESSION_GROUP_BINDING_INDEX)?;
+    tx.pragma_update(None, "user_version", crate::db::SCHEMA_VERSION)?;
+    tx.commit().with_context(|| {
+        format!(
+            "commit schema v22 to v23 migration; backup {} remains",
+            backup.display()
+        )
+    })?;
+    Ok(())
+}
+
+/// Fill `sessions.group_id` for rows that predate the column, and converge the
+/// `NULL` rows whose path resolves on every boot.
+///
+/// Runs in Rust, not SQL: resolving a claimant needs the group records out of
+/// the `kv` namespace plus path canonicalization. It is deliberately additive:
+/// only `NULL` rows are touched, so re-running after an interrupted boot is
+/// safe and an existing binding is never overwritten.
+///
+/// `Database::open` calls this on every boot, not only while crossing v22 ->
+/// v23, which makes it the fourth writer of a binding (ADR 0257 §1, next to
+/// session create, import, and explicit migration). A path that no group
+/// claimed when a session was created can become a primary later; the next boot
+/// adopts that orphan instead of leaving it to the ordering-dependent fallback.
+/// All writes share one transaction, so a boot converges the whole pending set
+/// or leaves the database untouched.
+///
+/// Matching is primary-first, never by list order (ADR 0257 §3):
+///
+/// - exactly one non-legacy group claims the path as its primary -> bind it;
+/// - otherwise exactly one non-legacy group claims the path at all -> bind it;
+/// - otherwise leave `NULL` and let the runtime fallback decide, so a damaged
+///   database cannot silently acquire a wrong binding.
+pub(crate) fn backfill_session_group_binding(conn: &Connection) -> Result<usize> {
+    let groups: Vec<crate::db::ProjectGroupRecord> = {
+        let mut stmt = conn.prepare(
+            "SELECT value_json FROM kv WHERE ns = 'projectGroups' ORDER BY key",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut parsed = Vec::new();
+        for row in rows {
+            let raw = row?;
+            // One unreadable record must not abort the whole backfill: skipping
+            // it only means those sessions keep `NULL` and use the fallback.
+            if let Ok(group) = serde_json::from_str::<crate::db::ProjectGroupRecord>(&raw) {
+                if !group.legacy {
+                    parsed.push(group);
+                }
+            }
+        }
+        parsed
+    };
+    if groups.is_empty() {
+        return Ok(0);
+    }
+
+    let pending: Vec<(String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT s.id, p.path
+               FROM sessions s
+               JOIN projects p ON p.id = s.project_id
+              WHERE s.group_id IS NULL AND s.project_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+
+    let tx = conn.unchecked_transaction()?;
+    let mut bound = 0usize;
+    for (session_id, raw_path) in pending {
+        let Some(path) = canonical_project_path(&raw_path) else {
+            continue;
+        };
+        let claims: Vec<&crate::db::ProjectGroupRecord> = groups
+            .iter()
+            .filter(|group| group.roots.iter().any(|root| root.path == path))
+            .collect();
+        let as_primary: Vec<&&crate::db::ProjectGroupRecord> = claims
+            .iter()
+            .filter(|group| {
+                canonical_project_path(&group.primary_path).as_deref() == Some(path.as_str())
+            })
+            .collect();
+        let chosen = match (as_primary.len(), claims.len()) {
+            (1, _) => Some(as_primary[0].id.clone()),
+            (0, 1) => Some(claims[0].id.clone()),
+            _ => None,
+        };
+        if let Some(group_id) = chosen {
+            bound += tx.execute(
+                "UPDATE sessions SET group_id = ?1 WHERE id = ?2 AND group_id IS NULL",
+                params![group_id, session_id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(bound)
 }

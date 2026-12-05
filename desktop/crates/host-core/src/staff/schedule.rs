@@ -227,6 +227,7 @@ pub fn start_run_for(
                     project_path: ctx.workspace.map(str::to_string),
                     thinking_level: binding.thinking_level.clone(),
                     permission_mode: Some("auto".into()),
+                    group_id: None,
                 },
             )?
             .id

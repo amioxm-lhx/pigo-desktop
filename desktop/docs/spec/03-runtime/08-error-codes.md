@@ -52,6 +52,7 @@ registered; reserved codes in §3.7 remain intentionally absent from
 | `INTERNAL` | maybe | unexpected internal failure |
 | `INVALID_ARGUMENT` | no | request schema/args invalid, including a native-tool path of the wrong file/directory kind |
 | `INVALID_PARAMS` | no | host-core RPC parameter validation failed (numeric `1002`); the sidecar and renderer surface it unchanged |
+| `PRIMARY_ROOT_CONFLICT` | no | a `project.group.create` / `project.group.update` primary folder already belongs to another logical project group; the message names the owning project (ADR 0257 §2), and the code is the contract |
 | `UNAUTHORIZED` | no | capability/auth boundary rejected call |
 | `NOT_FOUND` | no | entity not found |
 | `SESSION_NOT_FOUND` | no | a session-scoped RPC (including `tools.execute`) named a session the host does not have; an unknown id never inherits the global workspace |

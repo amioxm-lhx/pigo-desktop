@@ -22,16 +22,41 @@ export function sessionMatchesProject(
   return normalizeProjectPath(session.projectPath) === normalizeProjectPath(projectPath);
 }
 
+/**
+ * Which project row a session belongs to (ADR 0257 section 7).
+ *
+ * A folder may be a root of several projects, so "has this path" is no longer an
+ * identity test. The binding decides; an unbound session only matches the row
+ * whose *primary* path is its project path, never one that merely lists the
+ * folder as a secondary root.
+ */
+export function sessionBelongsToProjectRow(
+  session: Pick<SessionSummary, "projectPath" | "groupId">,
+  row: { groupId?: string | null; primaryPath?: string | null },
+): boolean {
+  const boundGroupId = session.groupId?.trim();
+  if (boundGroupId) return Boolean(row.groupId) && row.groupId === boundGroupId;
+
+  const sessionPath = normalizeProjectPath(session.projectPath);
+  if (!sessionPath) return false;
+  return sessionPath === normalizeProjectPath(row.primaryPath);
+}
+
 /** Return normalized project paths belonging to sessions added by a refresh. */
 export function projectPathsForNewSessions(
   previousSessions: readonly Pick<SessionSummary, "id">[],
-  nextSessions: readonly Pick<SessionSummary, "id" | "projectPath">[],
+  nextSessions: readonly Pick<SessionSummary, "id" | "projectPath" | "groupId">[],
+  primaryPathForGroup?: (groupId: string) => string | null | undefined,
 ): string[] {
   const previousIds = new Set(previousSessions.map((session) => session.id));
   const paths = new Set<string>();
   for (const session of nextSessions) {
     if (previousIds.has(session.id)) continue;
-    const path = normalizeProjectPath(session.projectPath);
+    // A bound session belongs to its project row, which is keyed by the group's
+    // primary path; the session path may be a shared root (ADR 0257 / 0236).
+    const boundGroupId = session.groupId?.trim();
+    const boundPath = boundGroupId ? primaryPathForGroup?.(boundGroupId) : undefined;
+    const path = normalizeProjectPath(boundPath ?? session.projectPath);
     if (path) paths.add(path);
   }
   return [...paths];

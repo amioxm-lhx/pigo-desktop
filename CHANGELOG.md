@@ -171,6 +171,17 @@ interactive REPL/TUI.
   flashed open and snapped back. Preview now ends only when the page actually
   changes.
 
+### Changed
+- **Desktop: a folder may belong to several logical projects** (ADR 0257).
+  Adding a folder no longer fails because another project already lists it; the
+  session's `group_id` binding decides which project's instructions, memory and
+  tools apply, so a shared folder no longer makes context depend on
+  pinned/recent ordering. Only the primary slot stays exclusive
+  (`PRIMARY_ROOT_CONFLICT` names the owning project), removing a root checks
+  only that project's own chats, and the create/edit dialog names the other
+  projects sharing the selected folder. Existing sessions are backfilled from
+  their primary path; unbound ones fall back deterministically.
+
 ## [0.5.6] - 2026-09-12
 
 ### Added

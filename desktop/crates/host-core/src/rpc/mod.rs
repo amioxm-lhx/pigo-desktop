@@ -476,6 +476,20 @@ fn provider_rpc_err(error: impl ToString) -> JsonRpcError {
     rpc_err(1000, message, "INTERNAL")
 }
 
+/// `project.group.*` failures all share the `1002` transport slot, so the stable
+/// identity has to travel in `data.errorCode` (spec 06 §7: the string is the
+/// contract, the number is transport detail). The DB layer raises the primary
+/// conflict as a message prefix (ADR 0257 §2); this re-exports it as a code so
+/// plugins and the renderer branch on `errorCode` instead of matching the
+/// message text, the same shape `provider_rpc_err` gives `MODEL_ALIAS_TOO_LONG`.
+fn project_group_rpc_err(error: impl ToString) -> JsonRpcError {
+    let message = error.to_string();
+    if message.starts_with("PRIMARY_ROOT_CONFLICT:") {
+        return rpc_err(1002, message, "PRIMARY_ROOT_CONFLICT");
+    }
+    rpc_err(1002, message, "INVALID_PARAMS")
+}
+
 fn session_collaboration_rpc_err(error: impl ToString) -> JsonRpcError {
     let message = error.to_string();
     let code = message.split(':').next().unwrap_or("INTERNAL").trim();
@@ -859,9 +873,15 @@ fn resolve_tool_workspace_for_call(
     if !Path::new(raw_path).is_absolute() {
         return Ok(primary);
     }
+    // The session's own binding decides which project's roots may act as a
+    // containment base: a path shared by two groups must not let the other
+    // group's roots leak in (ADR 0257 section 5).
+    let group_id = sessions::get_session(&state.db, session_id)
+        .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+        .and_then(|session| session.summary.group_id);
     let group = state
         .db
-        .project_group_for_path(primary_path)
+        .project_group_for_session(group_id.as_deref(), Some(primary_path))
         .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
     // Resolve the spelling before containment. macOS can expose the same
     // directory as `/var` and `/private/var`, while the database stores the
@@ -1320,7 +1340,7 @@ async fn handle_request(
             let group = st
                 .db
                 .create_project_group(name, &folders)
-                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+                .map_err(project_group_rpc_err)?;
             Ok(json!({ "group": group }))
         }
         "project.group.update" => {
@@ -1344,7 +1364,7 @@ async fn handle_request(
             let group = st
                 .db
                 .update_project_group(group_id, name, &folders)
-                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+                .map_err(project_group_rpc_err)?;
             Ok(json!({ "group": group }))
         }
         "project.group.rename" => {
@@ -1419,15 +1439,38 @@ async fn handle_request(
             Ok(json!({ "content": content }))
         }
         "project.group.context" => {
-            let path = params
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
+            // A turn is launched for a session, so `sessionId` is the honest
+            // input: the binding decides the context. `path` stays accepted for
+            // callers that have no session yet (project picker, imports).
+            let path = params.get("path").and_then(Value::as_str);
+            let session_id = params.get("sessionId").and_then(Value::as_str);
+            if path.is_none() && session_id.is_none() {
+                return Err(rpc_err(
+                    1002,
+                    "path or sessionId required",
+                    "INVALID_PARAMS",
+                ));
+            }
             let st = state.lock().await;
-            let context = st
-                .db
-                .project_group_context_for_path(path)
-                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            let context = match session_id {
+                Some(session_id) => {
+                    let Some(session) = sessions::get_session(&st.db, session_id)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    else {
+                        return Err(rpc_err(1007, "session not found", "SESSION_NOT_FOUND"));
+                    };
+                    st.db
+                        .project_group_context_for_session(
+                            session.summary.group_id.as_deref(),
+                            session.summary.project_path.as_deref(),
+                        )
+                        .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?
+                }
+                None => st
+                    .db
+                    .project_group_context_for_path(path.expect("checked above"))
+                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?,
+            };
             Ok(json!({ "context": context }))
         }
         "projects.create" => {
@@ -1782,6 +1825,10 @@ async fn handle_request(
                         .map(str::to_string),
                     thinking_level,
                     permission_mode,
+                    group_id: params
+                        .get("groupId")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
                 },
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
@@ -1822,9 +1869,19 @@ async fn handle_request(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| rpc_err(1002, "projectPath required", "INVALID_PARAMS"))?;
+            let group_id = params
+                .get("groupId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
             let st = state.lock().await;
-            let session = match sessions::move_session_project(&st.db, session_id, project_path)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            let session = match sessions::move_session_project_with_binding(
+                &st.db,
+                session_id,
+                project_path,
+                group_id,
+            )
+            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
             {
                 sessions::MoveSessionProjectResult::Moved(session) => session,
                 sessions::MoveSessionProjectResult::NotFound => {
@@ -1909,6 +1966,32 @@ async fn handle_request(
                 }
             })?
             .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
+            Ok(json!({ "session": session }))
+        }
+        // Import/migration only: adopt an unbound session into a project group.
+        // Rebinding an already-bound session is refused so the injected context
+        // stays stable (ADR 0257 §3).
+        "session.bindGroup" => {
+            let id = params
+                .get("id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let group_id = params
+                .get("groupId")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "groupId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let session = sessions::bind_session_group(&st.db, id, group_id).map_err(|e| {
+                let text = e.to_string();
+                let code = if text.starts_with("SESSION_GROUP_INVALID") {
+                    "INVALID_PARAMS"
+                } else if text.starts_with("SESSION_GROUP_ALREADY_BOUND") {
+                    "CONFLICT"
+                } else {
+                    "INTERNAL"
+                };
+                rpc_err(1002, text, code)
+            })?;
             Ok(json!({ "session": session }))
         }
         "session.delete" => {
@@ -2813,19 +2896,51 @@ async fn handle_request(
                 .get_setting("app")
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
                 .unwrap_or_else(|| json!({}));
-            let session = sessions::create_session(
+            // The run belongs to the task's own project, not to whatever
+            // workspace happens to be open (ADR 0257 §3.1). Path and binding
+            // must come from the same source or they can disagree.
+            let (run_project_path, run_group_id) = match task.project_id {
+                Some(project_id) => {
+                    let path = st
+                        .db
+                        .project_path(project_id)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+                    let group_id = task
+                        .project_id
+                        .map(|_| sessions::primary_group_for_path(&st.db, path.as_deref()))
+                        .transpose()
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                        .flatten();
+                    (path, group_id)
+                }
+                // A task created before v23 has no project: keep the historical
+                // workspace behaviour but leave the binding empty, and say so.
+                None => {
+                    tracing::warn!(
+                        task_id = %id,
+                        "scheduled task has no project; session will be unbound"
+                    );
+                    (st.workspace.get().map(|w| w.path), None)
+                }
+            };
+            let session = sessions::create_session_with_options(
                 &st.db,
-                Some(task.title.clone()),
-                Some("agent".into()),
-                settings
-                    .get("defaultProviderId")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string),
-                settings
-                    .get("defaultModelId")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string),
-                st.workspace.get().map(|w| w.path),
+                sessions::SessionCreateOptions {
+                    title: Some(task.title.clone()),
+                    mode: Some("agent".into()),
+                    provider_id: settings
+                        .get("defaultProviderId")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    model_id: settings
+                        .get("defaultModelId")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    project_path: run_project_path,
+                    thinking_level: None,
+                    permission_mode: None,
+                    group_id: run_group_id,
+                },
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let run_id = match scheduled::begin_run(&st.db, id, Some(&session.id)) {
@@ -4348,6 +4463,48 @@ mod tests {
         .unwrap();
         assert_eq!(updated["group"]["name"], "Adjusted");
         assert_eq!(updated["group"]["roots"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn project_group_primary_conflict_carries_a_structured_error_code() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let shared = data_dir.path().join("shared");
+        let other = data_dir.path().join("other");
+        fs::create_dir_all(&shared).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let state = Arc::new(Mutex::new(app_state));
+        handle_request(
+            state.clone(),
+            "project.group.create",
+            json!({ "name": "Owner", "folders": [shared] }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+
+        // Only the primary slot is exclusive, so the conflict is specifically a
+        // second claim on it. Callers branch on `data.errorCode`; the message
+        // prefix is a human-readable detail, not the contract (spec 06 §7).
+        let conflict = handle_request(
+            state,
+            "project.group.create",
+            json!({ "name": "Second", "folders": [shared, other] }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(conflict.code, 1002);
+        assert_eq!(
+            conflict.data.unwrap()["errorCode"],
+            "PRIMARY_ROOT_CONFLICT"
+        );
+        assert!(
+            conflict.message.contains("Owner"),
+            "the conflict names the owning group: {}",
+            conflict.message
+        );
     }
 
     #[tokio::test]

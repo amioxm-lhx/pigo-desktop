@@ -41,6 +41,10 @@ policy.
    the group name and adjust its root list through the additive
    `project.group.update` capability. The primary root remains first and cannot
    be removed; a root with existing chats cannot be detached.
+   *Amended by [ADR 0257](0257-multi-project-root-membership.md):* a root may now
+   be shared with other groups, so only **this** group's bound sessions block a
+   detach, and a detached root is suppressed inside this group alone. Context is
+   no longer inferred from the folder; the session's binding decides it.
 7. Group creation, editing, shared instruction editing, and shared memory editing
    are additive IPC capabilities. Legacy path-scoped instruction and memory
    APIs remain available for legacy single-root groups.

@@ -48,6 +48,7 @@ import type {
 } from "../app-state";
 import {
   isStaleSince,
+  projectGroupPrimaryPaths,
   querySessionStatus,
   STALE_RUNNING_MS,
   type SessionConfiguration,
@@ -88,6 +89,7 @@ export type SessionSliceDependencies = StoreAccess & {
   persistSessionAndSelect: (options: {
     intent: number;
     projectPath?: string | null;
+    groupId?: string | null;
     draftConfiguration?: DraftSessionConfiguration | null;
   }) => Promise<string | null>;
 };
@@ -128,8 +130,24 @@ export function createSessionSlice({
       const previousSessions = get().sessions;
       const sessions = await refreshSessionList();
       if (options?.revealImportedProjects) {
+        // Restore the row the session is bound to, not just its folder: a
+        // shared root must not reopen the other project's archive state.
+        const primaryByGroup = new Map<string, string>();
+        try {
+          const { groups } = await api.listProjectGroups();
+          for (const group of groups) {
+            const primary = normalizeProjectPath(group.primaryPath);
+            if (group.id && primary) primaryByGroup.set(group.id, primary);
+          }
+        } catch {
+          // Best effort; fall back to each session's own path below.
+        }
         get().restoreProjects(
-          projectPathsForNewSessions(previousSessions, sessions.sessions),
+          projectPathsForNewSessions(
+            previousSessions,
+            sessions.sessions,
+            (groupId) => primaryByGroup.get(groupId) ?? null,
+          ),
         );
       }
     },
@@ -344,6 +362,35 @@ export function createSessionSlice({
         return runtime.navigationIntentIsCurrent(intent);
       };
 
+      // Align to the project row the session belongs to, which is keyed by the
+      // bound group's primary path. The session's own path may be a shared root
+      // (ADR 0257 section 7).
+      const resolveAlignmentPath = async (
+        session?: { projectPath?: string | null; groupId?: string | null } | null,
+      ): Promise<string | null> => {
+        const projectPath = session?.projectPath ?? null;
+        const groupId = session?.groupId?.trim();
+        if (!groupId) return projectPath;
+        if (
+          projectPath &&
+          sessionMatchesProject({ projectPath: get().activeProjectPath }, projectPath)
+        ) {
+          return projectPath;
+        }
+        const cached = projectGroupPrimaryPaths.get(groupId);
+        if (cached) return cached;
+        try {
+          const { groups } = await api.listProjectGroups();
+          for (const group of groups) {
+            const primary = normalizeProjectPath(group.primaryPath);
+            if (group.id && primary) projectGroupPrimaryPaths.set(group.id, primary);
+          }
+        } catch {
+          // Best effort; fall back to the session's own path.
+        }
+        return projectGroupPrimaryPaths.get(groupId) ?? projectPath;
+      };
+
       try {
         if (!runtime.navigationIntentIsCurrent(intent)) return;
         const summary = get().sessions.find((session) => session.id === id);
@@ -369,9 +416,11 @@ export function createSessionSlice({
           commitSelection([], true, EMPTY_SESSION_WINDOW);
         }
         if (summary) {
+          const alignPath = await resolveAlignmentPath(summary);
+          if (!runtime.navigationIntentIsCurrent(intent)) return;
           if (
             !(await runtime.queueWorkspaceAlignment(() =>
-              alignWorkspace(summary.projectPath),
+              alignWorkspace(alignPath),
             ))
           ) {
             return;
@@ -379,9 +428,11 @@ export function createSessionSlice({
         } else {
           detail = await detailPromise;
           if (!runtime.navigationIntentIsCurrent(intent)) return;
+          const alignPath = await resolveAlignmentPath(detail?.session);
+          if (!runtime.navigationIntentIsCurrent(intent)) return;
           if (
             !(await runtime.queueWorkspaceAlignment(() =>
-              alignWorkspace(detail?.session?.projectPath),
+              alignWorkspace(alignPath),
             ))
           ) {
             return;
@@ -455,7 +506,7 @@ export function createSessionSlice({
         options && "projectPath" in options
           ? options.projectPath ?? null
           : get().workspace?.path ?? null;
-      const scopeKey = runtime.newSessionScopeKey(requestedProjectPath);
+      const scopeKey = runtime.newSessionScopeKey(requestedProjectPath, options?.groupId ?? null);
       const pending = runtime.pendingNewSessionRequests.get(scopeKey);
       if (pending) {
         await pending;
@@ -486,6 +537,7 @@ export function createSessionSlice({
           get().sessions,
           requestedProjectPath,
           get().sessionMeta,
+          options?.groupId ?? null,
         );
         if (
           latest &&
@@ -503,6 +555,7 @@ export function createSessionSlice({
         await persistSessionAndSelect({
           intent,
           projectPath: requestedProjectPath,
+          groupId: options?.groupId ?? null,
           draftConfiguration: null,
         });
       })();
@@ -523,14 +576,29 @@ export function createSessionSlice({
       const source = state.sessions.find((session) => session.id === id);
       if (!source) throw new Error(i18n.t("errors.sessionNotFound"));
 
-      if (source.projectPath) {
+      // A fork inherits its parent's binding; activate the project row the
+      // binding names, which may not be the session's own folder when the
+      // folder is shared (ADR 0257 section 7).
+      let targetPath = source.projectPath;
+      if (source.groupId) {
+        try {
+          const { groups } = await api.listProjectGroups();
+          targetPath =
+            groups.find((group) => group.id === source.groupId)?.primaryPath ??
+            targetPath;
+        } catch {
+          // Best effort; keep the session path.
+        }
+      }
+
+      if (targetPath) {
         if (
           !sessionMatchesProject(
             { projectPath: state.activeProjectPath },
-            source.projectPath,
+            targetPath,
           )
         ) {
-          const workspace = await get().activateProject(source.projectPath, {
+          const workspace = await get().activateProject(targetPath, {
             navigationIntent: intent,
           });
           if (!runtime.navigationIntentIsCurrent(intent)) return;

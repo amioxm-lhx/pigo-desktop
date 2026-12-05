@@ -1409,6 +1409,8 @@ export const zhTW = {
     createFoldersLabel: "工作區",
     createComputer: "此電腦",
     createPrimary: "主要",
+    sharedWith: "同時屬於 {{names}}",
+    primaryConflict: "該資料夾已是「{{name}}」的主目錄",
     createRemoveFolder: "移除資料夾",
     createAddFolder: "新增資料夾",
     createCancel: "取消",

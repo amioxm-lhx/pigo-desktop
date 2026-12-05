@@ -579,6 +579,7 @@ export const api = {
     prompt: string;
     cadence?: ScheduledTask["cadence"];
     enabled?: boolean;
+    projectPath?: string;
   }) => invoke<{ task: ScheduledTask }>(IPC.invoke.scheduledCreate, input),
   updateScheduled: (input: Partial<ScheduledTask> & { id: string }) =>
     invoke<{ task: ScheduledTask }>(IPC.invoke.scheduledUpdate, input),

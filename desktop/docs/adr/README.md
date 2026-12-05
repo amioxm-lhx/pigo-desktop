@@ -276,5 +276,6 @@ Each ADR includes:
 | 0254 | [Middle-manager boards: the rows employees file, and the one door that turns a proposal into work](0254-middle-manager-boards.md) | Accepted for implementation |
 | 0255 | [Host-owned browser chrome over a Tauri child webview](0255-tauri-browser-guest.md) | Accepted for implementation (amends 0170 for the Tauri port) |
 | 0256 | [Reopen the builtin command registry with guardrails](0256-reopen-builtin-command-registry.md) | Accepted (supersedes 0106 in part) |
+| 0257 | [一个文件夹可以同时属于多个逻辑项目，上下文由会话绑定的项目决定](0257-multi-project-root-membership.md) | Accepted (amends 0249) |
 | active-turn-steering | Bind Composer steering to the active durable turn | Accepted (active-turn-steering; issue #164) |
 | active-turn-steering | Bind Composer steering to the active durable turn | Accepted (active-turn-steering; issue #164) |

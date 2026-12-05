@@ -68,12 +68,14 @@ CREATE TABLE sessions (
   -- the message it was cut from, so the renderer can draw where a branch came
   -- from. Both stay NULL for a root session and for every pre-v22 fork.
   parent_session_id       TEXT REFERENCES sessions(id) ON DELETE SET NULL,
-  forked_from_message_id  TEXT
+  forked_from_message_id  TEXT,
+  group_id                TEXT
 );
 CREATE INDEX idx_sessions_updated ON sessions(updated_at DESC);
 CREATE INDEX idx_sessions_parent ON sessions(parent_session_id)
   WHERE parent_session_id IS NOT NULL;
 CREATE INDEX idx_sessions_project ON sessions(project_id) WHERE project_id IS NOT NULL;
+CREATE INDEX idx_sessions_group_id ON sessions(group_id) WHERE group_id IS NOT NULL;
 CREATE INDEX idx_sessions_deleted ON sessions(deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TABLE session_import_origins (

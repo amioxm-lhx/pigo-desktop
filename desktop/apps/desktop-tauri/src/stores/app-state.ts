@@ -229,7 +229,10 @@ export type AppState = {
     id: string,
     opts?: { record?: boolean } & NavigationOptions,
   ) => Promise<void>;
-  newSession: (options?: { projectPath?: string | null }) => Promise<void>;
+  newSession: (options?: {
+    projectPath?: string | null;
+    groupId?: string | null;
+  }) => Promise<void>;
   forkSession: (id: string) => Promise<void>;
   forkAssistantMessage: (messageId: string) => Promise<void>;
   /** Fork the active session through an arbitrary node (desktop `/tree <n>`). */
