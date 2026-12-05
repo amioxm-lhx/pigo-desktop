@@ -87,7 +87,17 @@ fn main() {
         true,
         host_tx,
     );
-    let sidecar = rpc::RpcClient::new("sidecar", sidecar_binary, vec![], vec![], false, sidecar_tx);
+    let sidecar = rpc::RpcClient::new(
+        "sidecar",
+        sidecar_binary,
+        vec![(
+            "PI_DESKTOP_DATA_DIR".to_string(),
+            data_dir.to_string_lossy().to_string(),
+        )],
+        vec![],
+        false,
+        sidecar_tx,
+    );
 
     // The plugin runtime talks to host-core for registry rows and settings.
     let surfaces = plugin_surface::PluginSurfaceServer::start()

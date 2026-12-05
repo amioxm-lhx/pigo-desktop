@@ -95,6 +95,82 @@ Grep can read spill files, because an explicit `path` argument stops parent
 ignore files from applying — the same rule that lets `path` reach into
 `node_modules` or `dist`.
 
+### 3b. Executor-layer spill (agent runtime)
+
+The host-side limits above cap each built-in tool. The Go agent runtime adds one
+last executor-layer cap (100 KB) over the combined text of every tool result,
+including tools whose output the host never sees (plugin, MCP, agent-defined).
+That cap used to drop the middle of the text with a `[truncated N bytes]`
+marker, which made the dropped part unrecoverable.
+
+With a usable data directory and session id, the runtime now spills the full
+text to the same per-session scratch tree instead:
+
+```text
+<data_dir>/scratch/<session_id>/tool-output/<sha256>.txt
+```
+
+and hands the model a deterministic reference:
+
+```text
+[tool output stored: 423123 bytes - tool Bash]
+Full output: <data_dir>/scratch/<session_id>/tool-output/<sha256>.txt
+Use the Read tool with offset/limit to page through it.
+Preview (first 4000 bytes):
+<UTF-8-safe prefix>
+```
+
+Properties:
+
+- content-addressed and deterministic: identical output yields the same path,
+  bytes, and placeholder, so the reference is prompt-cache stable
+- non-text blocks (images) are preserved ahead of the reference, unchanged
+- the scratch path is readable by the host `Read` tool without a permission
+  prompt, and dies with the session through the scratch lifecycle
+- fail-open: a missing directory, unsafe session id, write error, or cancelled
+  context leaves the original truncation marker in place, never an
+  unretrievable reference
+- the reference is itself bounded by the same executor budget
+
+### 3c. Deterministic crush (agent runtime)
+
+Tool results are often redundant rather than informative: a build log repeats
+the same warning hundreds of times, or a JSON payload is pretty-printed one key
+per line. Before the executor budget is measured, the runtime applies a
+deterministic reduction:
+
+- a whole-text JSON value is re-serialized without insignificant whitespace
+- a run of three or more identical consecutive lines collapses to one copy plus
+  `[repeated xN]`
+
+Properties:
+
+- lossless at the value level: JSON is re-serialized, not reshaped; only
+  whitespace inside the encoding is dropped
+- text below 8 KB is never touched, and a reduction that saves less than 10% is
+  discarded — different bytes would cost a prompt-cache miss without buying space
+- deterministic: identical output yields identical bytes, so the prompt prefix
+  stays cacheable
+- runs before the spill sink, so a repetitive payload can fall back under budget
+  and stay inline instead of becoming a file reference
+- tool-call arguments, image and thinking blocks are untouched; a declined or
+  non-shrinking replacement leaves the result as-is
+
+### 3d. Emergency trim on provider overflow
+
+When the provider still rejects a request as too large after the one compaction
+attempt, the runtime shortens the outgoing request instead of ending the turn
+with an error. It never drops a message, so the tool-call → tool-result
+pairing is intact. In order:
+
+1. cap every oversized old tool result at 8 KB (head + marker + tail)
+2. halve remaining large prose blocks outside the trailing five messages
+
+The newest user message and every compaction checkpoint are never rewritten.
+The trim rewrites only the request copy: the live context and the persisted
+transcript keep the full text, so the UI still shows the real output and a
+reconstructed runtime starts from the real history.
+
 ## 4. Model-facing vs UI-facing
 
 - model receives truncated payload with marker
@@ -188,6 +264,15 @@ counts are the stable signals. The UI truncated chip follows `truncated`.
 ## 7. Acceptance criteria
 
 - [x] oversize Bash output truncates with marker and spills the fuller copy
+- [x] an executor-layer oversize result spills to a content-addressed scratch
+  file and reaches the model as a deterministic, Read-able reference; a failed
+  spill falls back to the truncation marker
+- [x] a repetitive or pretty-printed tool result is deterministically crushed
+  before measuring or spilling, small text is untouched, and a reduction under
+  10% is rejected
+- [x] an overflow the summary compaction cannot repair falls back to a
+  request-only text trim that preserves message count, tool-call pairing, the
+  newest user message and every compaction checkpoint
 - [x] Bash stderr retains its final lines when truncated
 - [x] Grep stops at `headLimit` with `truncated: true`
 - [x] Grep and Read clip lines at 16,384 chars, and a clipped line is excluded

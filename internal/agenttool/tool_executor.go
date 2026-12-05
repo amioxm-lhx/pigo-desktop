@@ -29,6 +29,21 @@ import (
 // context. Override per-executor via ToolExecutorConfig.MaxResultBytes.
 const toolResultMaxBytes = 100_000
 
+// SpillResultFunc preserves an oversized tool result instead of dropping its
+// middle. It receives the full combined text of one result and returns a
+// deterministic replacement plus whether the spill succeeded; the replacement
+// is still subject to the executor budget. A false return (or empty
+// replacement) falls back to truncateToBudget, so a failing sink can never
+// make a result disappear.
+type SpillResultFunc func(ctx context.Context, toolName string, text string) (string, bool)
+
+// CrushResultFunc reduces a tool result's text deterministically without
+// summarizing or dropping information: valid JSON loses its insignificant
+// whitespace and long runs of identical lines collapse to one copy plus a
+// count. It returns the replacement and whether it was accepted; a false
+// return leaves the text untouched.
+type CrushResultFunc func(ctx context.Context, toolName string, text string) (string, bool)
+
 // ToolExecutorConfig holds the registry and the optional per-phase hooks. Every
 // hook is optional (nil = default behavior).
 type ToolExecutorConfig struct {
@@ -40,6 +55,16 @@ type ToolExecutorConfig struct {
 	// (the default) uses toolResultMaxBytes; a negative value disables the
 	// budget entirely.
 	MaxResultBytes int
+	// CrushResult, when set, is applied to every text block before the budget
+	// is measured. It is a deterministic reduction (JSON whitespace, repeated
+	// lines) that can bring a verbose result under budget without spilling or
+	// truncating anything meaningful.
+	CrushResult CrushResultFunc
+	// SpillResult, when set, is consulted before an over-budget text is
+	// truncated. The host uses it to persist the full output and hand the model
+	// a stable reference instead of an unrecoverable "[truncated N bytes]"
+	// marker.
+	SpillResult SpillResultFunc
 	// MaxToolRetries overrides the number of RETRIES for a transient tool error
 	// (see isRetryableToolError). Zero (the default) uses maxToolRetries; a
 	// negative value disables retrying (a single attempt). Mirrors the
@@ -226,7 +251,7 @@ func finalizeToolCall(ctx context.Context, cfg ToolExecutorConfig, call agentcor
 	// Result-shaping seam: every tool's output funnels through here before it
 	// becomes a ToolResultMessage, so this is the single point where the
 	// executor-layer byte budget is enforced uniformly for ALL tools.
-	result.Content = clipToolResultContent(result.Content, cfg.MaxResultBytes)
+	result.Content = clipToolResultContent(ctx, call.Name, result.Content, cfg)
 
 	if emit != nil {
 		_ = emit(ctx, agentcore.ToolExecutionEndEvent{ToolCallID: call.ID, ToolName: call.Name, Result: result, IsError: isError})
@@ -249,20 +274,30 @@ func errorResult(msg string) agentcore.AgentToolResult {
 }
 
 // clipToolResultContent enforces the executor-layer byte budget on a tool
-// result's text, uniformly for every tool. budget<=0 with the sentinel meaning:
-// 0 => toolResultMaxBytes default, <0 => disabled. Non-text blocks (e.g. images)
-// pass through untouched and keep their order; the combined text of all text
-// blocks is measured against the budget and, when over, collapsed into a single
-// truncated text block via truncateToBudget (head + "[truncated N bytes]" +
-// tail, matching the bash idiom). Per-tool inner caps have already run, so this
-// only bites when a tool's own cap is looser or absent.
-func clipToolResultContent(content agentcore.ContentList, cfgMax int) agentcore.ContentList {
-	budget := cfgMax
+// result's text, uniformly for every tool. cfg.MaxResultBytes uses the sentinel
+// convention: 0 => toolResultMaxBytes default, <0 => disabled. Non-text blocks
+// (e.g. images) pass through untouched and keep their order; the combined text
+// of all text blocks is measured against the budget and, when over, collapsed
+// into a single text block.
+//
+// With cfg.CrushResult set, the text is reduced first (JSON whitespace,
+// repeated lines); the budget is then re-measured against the crushed text.
+// With cfg.SpillResult set, the full text is offered to the spill sink so
+// the model gets a stable, retrievable reference. Only when the sink declines
+// (or returns an empty replacement) does the result fall back to
+// truncateToBudget's head/tail marker. Per-tool inner caps have already run, so
+// this only bites when a tool's own cap is looser or absent.
+func clipToolResultContent(ctx context.Context, toolName string, content agentcore.ContentList, cfg ToolExecutorConfig) agentcore.ContentList {
+	budget := cfg.MaxResultBytes
 	if budget == 0 {
 		budget = toolResultMaxBytes
 	}
 	if budget < 0 {
 		return content
+	}
+
+	if cfg.CrushResult != nil {
+		content = crushContent(ctx, toolName, content, cfg.CrushResult)
 	}
 
 	total := 0
@@ -278,7 +313,7 @@ func clipToolResultContent(content agentcore.ContentList, cfgMax int) agentcore.
 	}
 
 	// Over budget: gather all text (in order) and non-text blocks separately,
-	// then emit the non-text blocks followed by one truncated text block.
+	// then emit the non-text blocks followed by one text block.
 	var sb strings.Builder
 	out := make(agentcore.ContentList, 0, len(content))
 	for _, c := range content {
@@ -288,7 +323,35 @@ func clipToolResultContent(content agentcore.ContentList, cfgMax int) agentcore.
 		}
 		out = append(out, c)
 	}
-	out = append(out, agentcore.NewTextContent(truncateToBudget(sb.String(), budget)))
+	full := sb.String()
+	if cfg.SpillResult != nil {
+		if replacement, spilled := cfg.SpillResult(ctx, toolName, full); spilled && replacement != "" {
+			out = append(out, agentcore.NewTextContent(truncateToBudget(replacement, budget)))
+			return out
+		}
+	}
+	out = append(out, agentcore.NewTextContent(truncateToBudget(full, budget)))
+	return out
+}
+
+// crushContent applies the configured crush hook to each text block, keeping
+// non-text blocks and their order untouched. A declined or non-shrinking
+// replacement leaves the block as-is, so a buggy hook can never grow a result.
+func crushContent(ctx context.Context, toolName string, content agentcore.ContentList, crush CrushResultFunc) agentcore.ContentList {
+	out := make(agentcore.ContentList, len(content))
+	for i, block := range content {
+		t, ok := block.(agentcore.TextContent)
+		if !ok {
+			out[i] = block
+			continue
+		}
+		if crushed, accepted := crush(ctx, toolName, t.Text); accepted && crushed != "" && len(crushed) < len(t.Text) {
+			t.Text = crushed
+			out[i] = t
+			continue
+		}
+		out[i] = block
+	}
 	return out
 }
 
