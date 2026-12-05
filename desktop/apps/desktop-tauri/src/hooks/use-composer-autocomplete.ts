@@ -125,16 +125,74 @@ function trimRoot(path: string): string {
   return path.replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
-/** Comparison key for root identity: separators, trailing slash, case. */
-function normalizeRoot(path: string): string {
-  return trimRoot(path).toLowerCase();
+/** Root identity key: one distinct root is one absolute path, never a label. */
+function rootKey(root: string): string {
+  return trimRoot(root).toLowerCase();
 }
 
-/** Leaf folder name shown as the root prefix in the menu ("demo2"). */
+/** Leaf folder name, the default root prefix in the menu ("demo2"). */
 function rootLabel(root: string): string {
   const normalized = trimRoot(root);
   const at = normalized.lastIndexOf("/");
   return at < 0 ? normalized : normalized.slice(at + 1) || normalized;
+}
+
+/** Last `count` path segments, or the whole path when it is shorter. */
+function tailSegments(path: string, count: number): string {
+  const normalized = trimRoot(path);
+  const segments = normalized.split("/");
+  return count >= segments.length ? normalized : segments.slice(-count).join("/");
+}
+
+/**
+ * One display label per registered root, keyed by the full root path.
+ *
+ * The leaf folder name is the default prefix, but two roots can end with the
+ * same name (`a/src` and `b/src`). Deduping roots on that label would silently
+ * merge two distinct roots, so colliding roots grow a parent segment
+ * ("b/src") until every label is unique. Root identity itself is always the
+ * full normalized path.
+ */
+function buildRootLabels(roots: Iterable<string>): Map<string, string> {
+  const paths = new Map<string, string>();
+  for (const root of roots) {
+    const key = rootKey(root);
+    if (key) paths.set(key, trimRoot(root));
+  }
+  const labels = new Map<string, string>();
+  const maxDepth = Math.max(
+    1,
+    ...[...paths.values()].map((path) => path.split("/").length),
+  );
+  let pending = [...paths.entries()];
+  for (let depth = 1; depth <= maxDepth && pending.length > 0; depth += 1) {
+    const buckets = new Map<string, Array<[string, string]>>();
+    for (const [key, path] of pending) {
+      const candidate = tailSegments(path, depth);
+      const bucket = buckets.get(candidate.toLowerCase());
+      if (bucket) bucket.push([key, path]);
+      else buckets.set(candidate.toLowerCase(), [[key, path]]);
+    }
+    const next: Array<[string, string]> = [];
+    for (const members of buckets.values()) {
+      if (members.length === 1) {
+        const [key, path] = members[0];
+        labels.set(key, tailSegments(path, depth));
+        continue;
+      }
+      next.push(...members);
+    }
+    pending = next;
+  }
+  // Anything still pending differs only by spelling; the full path stays
+  // unique, so use it rather than dropping a root.
+  for (const [key, path] of pending) labels.set(key, path);
+  return labels;
+}
+
+/** None of the menu's paths may carry native separators or a leading slash. */
+function normalizeRelPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/^\/+/, "");
 }
 
 /**
@@ -142,13 +200,8 @@ function rootLabel(root: string): string {
  * A logical project's roots are separate directories, so without the prefix a
  * file reachable from two roots would render as one indistinguishable row.
  */
-/** None of the menu's paths may carry native separators or a leading slash. */
-function normalizeRelPath(path: string): string {
-  return path.replace(/\\/g, "/").replace(/^\/+/, "");
-}
-
-function displayPath(entry: FsIndexEntry): string {
-  const label = rootLabel(entry.root);
+function displayPath(entry: FsIndexEntry, labels: Map<string, string>): string {
+  const label = labels.get(rootKey(entry.root)) ?? rootLabel(entry.root);
   const path = normalizeRelPath(entry.path);
   return path ? `${label}/${path}` : label;
 }
@@ -179,11 +232,12 @@ function selectScopedRows(
   entries: FsIndexEntry[],
   scope: string,
   filter: string,
+  labels: Map<string, string>,
 ): FileRow[] {
   const lowered = scope.toLowerCase();
   const rows: FileRow[] = [];
   for (const entry of entries) {
-    const display = displayPath(entry);
+    const display = displayPath(entry, labels);
     if (!display.toLowerCase().startsWith(lowered)) continue;
     // Direct children only: everything below this level comes from drilling.
     if (display.slice(scope.length).includes("/")) continue;
@@ -204,36 +258,47 @@ function selectScopedRows(
 /**
  * A bare "@" opens on the registered roots themselves. The index holds file
  * entries, not the roots, so these rows are synthesized from `entry.root`;
- * accepting one types `@demo2/` and drills into that root.
+ * accepting one types `@<label>/` and drills into that root.
+ *
+ * Roots are deduped by their full path, so two roots sharing a folder name
+ * stay two rows with distinct labels.
  */
 function selectRootRows(entries: FsIndexEntry[]): FileRow[] {
   const seen = new Map<string, FsIndexEntry>();
   for (const entry of entries) {
-    const key = rootLabel(entry.root).toLowerCase();
+    const key = rootKey(entry.root);
     if (key && !seen.has(key)) {
       seen.set(key, { path: "", root: entry.root, kind: "dir" });
     }
   }
-  return [...seen.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([, entry]) => ({
+  const roots = [...seen.values()];
+  const labels = buildRootLabels(roots.map((entry) => entry.root));
+  return roots
+    .sort((left, right) =>
+      left.root < right.root ? -1 : left.root > right.root ? 1 : 0,
+    )
+    .map((entry) => ({
       kind: "path" as const,
       entry,
-      display: rootLabel(entry.root),
+      display: labels.get(rootKey(entry.root)) ?? rootLabel(entry.root),
       match: { score: 0, ranges: [] },
       depth: 0,
       matched: true,
     }));
 }
 
-function selectGlobalRows(entries: FsIndexEntry[], query: string): FileRow[] {
+function selectGlobalRows(
+  entries: FsIndexEntry[],
+  query: string,
+  labels: Map<string, string>,
+): FileRow[] {
   const matched: Array<{
     entry: FsIndexEntry;
     display: string;
     match: FuzzyMatch;
   }> = [];
   for (const entry of entries) {
-    const display = displayPath(entry);
+    const display = displayPath(entry, labels);
     const match = fuzzyMatchPath(query, display, entry.kind);
     if (match) matched.push({ entry, display, match });
   }
@@ -276,16 +341,20 @@ function selectGlobalRows(entries: FsIndexEntry[], query: string): FileRow[] {
 function selectFileRows(entries: FsIndexEntry[], query: string): AutocompleteItem[] {
   const normalized = query.replace(/\\/g, "/").replace(/^\/+/, "");
   const slash = normalized.lastIndexOf("/");
+  // One label table per render keeps sibling roots distinguishable and is
+  // shared by every branch below, so a root always renders the same prefix.
+  const labels = buildRootLabels(entries.map((entry) => entry.root));
   if (slash >= 0) {
     return selectScopedRows(
       entries,
       normalized.slice(0, slash + 1),
       normalized.slice(slash + 1),
+      labels,
     );
   }
   // A bare "@" opens on the registered roots, not on every indexed file.
   if (normalized === "") return selectRootRows(entries);
-  return selectGlobalRows(entries, normalized);
+  return selectGlobalRows(entries, normalized, labels);
 }
 
 /**
@@ -297,7 +366,7 @@ function selectFileRows(entries: FsIndexEntry[], query: string): AutocompleteIte
  */
 function referencePath(entry: FsIndexEntry, primaryRoot: string): string {
   const path = normalizeRelPath(entry.path);
-  if (normalizeRoot(entry.root) === normalizeRoot(primaryRoot)) return path;
+  if (rootKey(entry.root) === rootKey(primaryRoot)) return path;
   return `${trimRoot(entry.root)}/${path}`;
 }
 
