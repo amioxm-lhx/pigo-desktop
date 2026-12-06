@@ -114,6 +114,41 @@ test("latest turn inspector falls back to the active session model", () => {
   assert.equal(inspector?.contextWindow, 1_000_000);
 });
 
+test("latest turn inspector ignores wire provider ids that are not provider rows", () => {
+  const inspector = latestTurnContextInspector(
+    [
+      message("u1", "user", "hi"),
+      message("a1", "assistant", "hello", {
+        providerId: "openai",
+        modelId: "deepseek-flash",
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      }),
+    ],
+    {},
+    [
+      {
+        id: "da7f5c07-8a21-455b-8e1a-b731c9023b28",
+        models: [
+          {
+            id: "deepseek-flash",
+            contextWindow: 1_000_000,
+            maxTokens: 384_000,
+            thinkingLevels: [],
+            defaultThinkingLevel: null,
+          },
+        ],
+      },
+    ],
+    [],
+    {
+      providerId: "da7f5c07-8a21-455b-8e1a-b731c9023b28",
+      modelId: "deepseek-flash",
+    },
+  );
+
+  assert.equal(inspector?.contextWindow, 1_000_000);
+});
+
 test("latest turn inspector ignores later subagent usage", () => {
   const inspector = latestTurnContextInspector(
     [

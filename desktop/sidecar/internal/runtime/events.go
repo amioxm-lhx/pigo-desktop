@@ -372,14 +372,17 @@ func (m *eventMapper) emit(event any) {
 
 func (m *eventMapper) uiMessage(assistant agentcore.AssistantMessage, status string) protocol.UiMessage {
 	return protocol.UiMessage{
-		ID:         m.messageID,
-		Role:       protocol.RoleAssistant,
-		Content:    m.text,
-		Thinking:   m.thinking,
-		CreatedAt:  ensureCreatedAt(m.messageCreatedAt),
-		Status:     status,
-		ModelID:    firstNonEmptyString(assistant.Model, m.session.model.ID),
-		ProviderID: firstNonEmptyString(assistant.Provider, m.session.model.Provider),
+		ID:        m.messageID,
+		Role:      protocol.RoleAssistant,
+		Content:   m.text,
+		Thinking:  m.thinking,
+		CreatedAt: ensureCreatedAt(m.messageCreatedAt),
+		Status:    status,
+		ModelID:   firstNonEmptyString(assistant.Model, m.session.model.ID),
+		// assistant.Provider is the wire family ("openai"), not the desktop
+		// provider row id. Persist the row id so the transcript can resolve
+		// the model binding (context window, limits) after a reload.
+		ProviderID: firstNonEmptyString(m.session.model.Provider, assistant.Provider),
 	}
 }
 

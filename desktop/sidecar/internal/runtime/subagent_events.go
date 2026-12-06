@@ -242,14 +242,15 @@ func (m *subagentEventMapper) ensureMessage() {
 
 func (m *subagentEventMapper) uiMessage(assistant agentcore.AssistantMessage, status string) protocol.UiMessage {
 	return protocol.UiMessage{
-		ID:               m.messageID,
-		Role:             protocol.RoleAssistant,
-		Content:          m.text,
-		Thinking:         m.thinking,
-		CreatedAt:        ensureCreatedAt(m.messageCreatedAt),
-		Status:           status,
-		ModelID:          firstNonEmptyString(assistant.Model, m.session.model.ID),
-		ProviderID:       firstNonEmptyString(assistant.Provider, m.session.model.Provider),
+		ID:        m.messageID,
+		Role:      protocol.RoleAssistant,
+		Content:   m.text,
+		Thinking:  m.thinking,
+		CreatedAt: ensureCreatedAt(m.messageCreatedAt),
+		Status:    status,
+		ModelID:   firstNonEmptyString(assistant.Model, m.session.model.ID),
+		// Prefer the pinned provider row id over the assistant's wire family.
+		ProviderID:       firstNonEmptyString(m.session.model.Provider, assistant.Provider),
 		ParentToolCallID: m.parentToolCallID,
 		AgentName:        m.agentName,
 	}
