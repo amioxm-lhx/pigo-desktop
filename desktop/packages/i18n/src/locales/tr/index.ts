@@ -1414,6 +1414,8 @@ export const tr = {
     createFoldersLabel: "Çalışma alanı",
     createComputer: "Bu bilgisayar",
     createPrimary: "Birincil",
+    sharedWith: "Ayrıca {{names}} içinde",
+    primaryConflict: "Bu klasör, {{name}} birincil köküdür",
     createRemoveFolder: "Klasörü kaldır",
     createAddFolder: "Klasör ekle",
     createCancel: "İptal",

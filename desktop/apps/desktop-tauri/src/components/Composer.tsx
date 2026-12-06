@@ -93,6 +93,7 @@ export function Composer({
   const settings = useAppStore((s) => s.settings);
   const sessions = useAppStore((s) => s.sessions);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const activeSession = sessions.find((session) => session.id === activeSessionId);
   const workspacePath = useAppStore((s) => s.workspace?.path ?? "");
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
@@ -108,8 +109,21 @@ export function Composer({
         providerModels,
         providers,
         sessionCompactions,
+        activeSession
+          ? {
+              providerId: activeSession.providerId,
+              modelId: activeSession.modelId,
+            }
+          : undefined,
       ),
-    [liveMessages, providerModels, providers, sessionCompactions],
+    [
+      liveMessages,
+      providerModels,
+      providers,
+      sessionCompactions,
+      activeSession?.providerId,
+      activeSession?.modelId,
+    ],
   );
   const configureActiveSession = useAppStore((s) => s.configureActiveSession);
   const showToast = useAppStore((s) => s.showToast);
@@ -277,7 +291,6 @@ export function Composer({
   }, [value]);
 
 
-  const activeSession = sessions.find((session) => session.id === activeSessionId);
   const draftConfiguration = useAppStore((s) => s.draftConfiguration);
   const mode: Mode = activeSession
     ? activeSession.mode

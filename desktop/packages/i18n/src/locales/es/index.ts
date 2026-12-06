@@ -1418,6 +1418,8 @@ export const es = {
     createFoldersLabel: "Espacio de trabajo",
     createComputer: "Este equipo",
     createPrimary: "Principal",
+    sharedWith: "También en {{names}}",
+    primaryConflict: "Esta carpeta es la raíz principal de {{name}}",
     createRemoveFolder: "Quitar carpeta",
     createAddFolder: "Añadir carpeta",
     createCancel: "Cancelar",
