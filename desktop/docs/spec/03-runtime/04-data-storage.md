@@ -316,6 +316,20 @@ CREATE TABLE projects (
   untitled entry when opened in the editor. The runtime labels it as
   user-provided context so it cannot become a replacement for safety, tool, or
   collaboration rules.
+- Deleting a project is an application-data operation, never a filesystem one
+  (ADR 0258). The host resolves the sessions it owns (explicit `group_id`, the
+  primary path, or an exclusive root; shared-root unbound sessions are
+  retained), then in one transaction writes `kv('sessionPurge', sessionId)`
+  tombstones, deletes those `sessions` in batches of at most 500, deletes the
+  project's `scheduled_tasks`, deletes `projectGroups` /
+  `projectGroupMemory` / `projectGroupInstructions`, deletes `projectMemory`
+  only for exclusive roots, drops `projects` rows that no longer have an owner
+  or a remaining session/task reference, and clears `kv(app,
+  currentProjectId)` when that row was removed. Transcript, scratch and review
+  files are deleted after commit; a file that cannot be removed keeps its
+  tombstone so `recover_orphaned_sessions` skips it and retries next boot. The
+  project folders are out of scope: no file inside them is read for deletion or
+  removed.
 
 ### 4.3 providers
 

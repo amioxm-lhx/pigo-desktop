@@ -1432,6 +1432,26 @@ export const ko = {
     pin: "프로젝트 고정",
     unpin: "프로젝트 고정 해제",
     remove: "프로젝트에서 제거",
+    deleteProject: "프로젝트 삭제",
+    deleteTitle: "프로젝트 삭제",
+    deleteDescription:
+      "앱에서 프로젝트와 대화, 예약된 작업, 메모리를 제거합니다. 폴더와 그 안의 모든 파일은 그대로 유지됩니다.",
+    deleteSummary_one: "대화 {{count}}개가 삭제됩니다",
+    deleteSummary_other: "대화 {{count}}개가 삭제됩니다",
+    deleteTasks_one: "예약된 작업 {{count}}개가 삭제됩니다",
+    deleteTasks_other: "예약된 작업 {{count}}개가 삭제됩니다",
+    deleteMemoryIncluded: "프로젝트 메모리와 지시 사항이 삭제됩니다.",
+    deleteSharedRoots:
+      "이 폴더는 다른 프로젝트에서도 사용하므로 유지됩니다: {{paths}}",
+    deleteRunningBlocked:
+      "삭제하기 전에 이 프로젝트에서 실행 중인 작업을 중지하세요.",
+    deleteFilesSafe:
+      "프로젝트 폴더의 어떤 파일도 삭제되지 않습니다.",
+    deleteConfirm: "프로젝트 삭제",
+    deleteBusy: "삭제 중…",
+    deleteLoading: "불러오는 중…",
+    deleteFailed: "이 프로젝트를 불러올 수 없습니다.",
+    deleteCancelled: "취소",
     searchPlaceholder: "프로젝트 검색",
     clearSearch: "검색 지우기",
     resultCount_one: "프로젝트 {{total}}개 중 {{count}}개",

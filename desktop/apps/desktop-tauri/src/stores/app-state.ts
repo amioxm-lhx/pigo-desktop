@@ -303,6 +303,8 @@ export type AppState = {
   /** Move an idle session into an already-known project, preserving history. */
   moveSessionProject: (id: string, projectPath: string) => Promise<boolean>;
   deleteSession: (id: string) => Promise<void>;
+  /** Delete a project group, its conversations, tasks and memory (never files). */
+  deleteProject: (groupId: string) => Promise<void>;
   setSessionSort: (sort: SessionSort) => void;
   setSessionArchiveVisibility: (show: boolean) => void;
   setSessionView: (view: Partial<SessionView> | boolean) => void;

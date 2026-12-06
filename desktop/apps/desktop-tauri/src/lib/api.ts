@@ -78,6 +78,8 @@ import type {
   PluginInstallResult,
   ProjectRecord,
   ProjectGroupRecord,
+  ProjectDeletePreview,
+  ProjectDeleteResult,
   ProjectMemory,
   ProjectMemoryEntry,
   ProjectWorkspace,
@@ -531,6 +533,10 @@ export const api = {
     invoke<{ content: string }>(IPC.invoke.projectGroupInstructionsGet, { groupId }),
   saveProjectGroupInstructions: (groupId: string, content: string) =>
     invoke<{ content: string }>(IPC.invoke.projectGroupInstructionsSave, { groupId, content }),
+  previewProjectGroupDelete: (groupId: string) =>
+    invoke<{ preview: ProjectDeletePreview }>(IPC.invoke.projectGroupDeletePreview, { groupId }),
+  deleteProjectGroup: (groupId: string) =>
+    invoke<{ deleted: ProjectDeleteResult }>(IPC.invoke.projectGroupDelete, { groupId }),
   openProject: () =>
     invoke<{ workspace: ProjectWorkspace | null; canceled?: boolean }>(
       IPC.invoke.projectOpen,

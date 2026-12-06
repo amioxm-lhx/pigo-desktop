@@ -490,6 +490,17 @@ fn project_group_rpc_err(error: impl ToString) -> JsonRpcError {
     rpc_err(1002, message, "INVALID_PARAMS")
 }
 
+fn project_delete_rpc_err(error: impl ToString) -> JsonRpcError {
+    let message = error.to_string();
+    if message.starts_with("PROJECT_NOT_FOUND") {
+        return rpc_err(1007, message, "PROJECT_NOT_FOUND");
+    }
+    if message.starts_with("PROJECT_HAS_RUNNING_SESSIONS") {
+        return rpc_err(1008, message, "PROJECT_HAS_RUNNING_SESSIONS");
+    }
+    rpc_err(1000, message, "INTERNAL")
+}
+
 fn session_collaboration_rpc_err(error: impl ToString) -> JsonRpcError {
     let message = error.to_string();
     let code = message.split(':').next().unwrap_or("INTERNAL").trim();
@@ -1472,6 +1483,34 @@ async fn handle_request(
                     .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?,
             };
             Ok(json!({ "context": context }))
+        }
+        "project.group.deletePreview" => {
+            let st = state.lock().await;
+            let preview =
+                crate::project_delete::preview(&st.db, &params).map_err(project_delete_rpc_err)?;
+            Ok(json!({ "preview": preview }))
+        }
+        "project.group.delete" => {
+            let mut st = state.lock().await;
+            let deleted =
+                crate::project_delete::delete(&st.db, &params).map_err(project_delete_rpc_err)?;
+            for session_id in &deleted.session_ids {
+                st.hashline.drop_session(session_id);
+                st.session_grants.remove(session_id);
+            }
+            // The workspace row was deleted in the same transaction, so drop the
+            // in-memory copy too; otherwise the next turn would still resolve
+            // tools against a project that no longer exists.
+            let workspace_deleted = st.workspace.path.as_deref().is_some_and(|path| {
+                deleted
+                    .project_paths
+                    .iter()
+                    .any(|deleted_path| deleted_path == path)
+            });
+            if deleted.workspace_cleared || workspace_deleted {
+                st.workspace.clear();
+            }
+            Ok(json!({ "deleted": deleted }))
         }
         "projects.create" => {
             let path = params
@@ -4496,10 +4535,7 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(conflict.code, 1002);
-        assert_eq!(
-            conflict.data.unwrap()["errorCode"],
-            "PRIMARY_ROOT_CONFLICT"
-        );
+        assert_eq!(conflict.data.unwrap()["errorCode"], "PRIMARY_ROOT_CONFLICT");
         assert!(
             conflict.message.contains("Owner"),
             "the conflict names the owning group: {}",

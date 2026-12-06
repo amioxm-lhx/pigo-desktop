@@ -140,6 +140,8 @@ export const IPC = {
     projectGroupMemorySave: "pi-desktop/project-group/memory/save",
     projectGroupInstructionsGet: "pi-desktop/project-group/instructions/get",
     projectGroupInstructionsSave: "pi-desktop/project-group/instructions/save",
+    projectGroupDeletePreview: "pi-desktop/project-group/deletePreview",
+    projectGroupDelete: "pi-desktop/project-group/delete",
     projectClone: "pi-desktop/project/clone",
     projectGet: "pi-desktop/project/get",
     projectList: "pi-desktop/project/list",

@@ -60,6 +60,7 @@ import {
 import { BrandLogo } from "./BrandLogo";
 import { NotificationCenter } from "./NotificationCenter";
 import { ProjectEditDialog } from "./ProjectEditDialog";
+import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
 import { useUpdateState } from "../hooks/use-update-state";
 import {
@@ -275,6 +276,10 @@ export function Sidebar({
     legacy?: boolean;
   } | null>(null);
   const [durableProjects, setDurableProjects] = useState<ProjectGroupRecord[]>([]);
+  const [deleteProjectFor, setDeleteProjectFor] = useState<{
+    name: string;
+    groupId: string;
+  } | null>(null);
   const [projectMenu, setProjectMenu] = useState<string | null>(null);
   const [sectionMenu, setSectionMenu] = useState<"sessions" | "projects" | null>(null);
   const [menuPosition, setMenuPosition] = useState<{
@@ -2006,6 +2011,27 @@ export function Sidebar({
                 {t("project.close")}
               </button>
             ) : null}
+            <button
+              type="button"
+              role="menuitem"
+              className="danger"
+              data-action="delete-project"
+              onClick={() => {
+                closeMenus(false);
+                const entryKey = normalizeProjectPath(entry.path);
+                const group = durableProjects.find(
+                  (candidate) =>
+                    normalizeProjectPath(candidate.primaryPath) === entryKey,
+                );
+                setDeleteProjectFor({
+                  name: group?.name ?? entry.name,
+                  groupId: group?.id ?? `legacy:${entryKey ?? entry.path}`,
+                });
+              }}
+            >
+              <IconX size={14} />
+              {t("project.deleteProject", { defaultValue: "Delete project" })}
+            </button>
           </>
         ) : null}
       </div>,
@@ -2289,6 +2315,18 @@ export function Sidebar({
           onSaved={(group) => {
             editProjectEntry(group);
             setEditProjectFor(null);
+          }}
+          onError={reportError}
+        />
+      ) : null}
+      {deleteProjectFor ? (
+        <ProjectDeleteDialog
+          project={deleteProjectFor}
+          onClose={() => setDeleteProjectFor(null)}
+          onDeleted={() => {
+            setDurableProjects((current) =>
+              current.filter((group) => group.id !== deleteProjectFor.groupId),
+            );
           }}
           onError={reportError}
         />

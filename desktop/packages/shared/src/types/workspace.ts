@@ -63,6 +63,37 @@ export type ProjectGroupContext = {
   memory: ProjectMemory;
 };
 
+/** What a project delete would remove, shown before the user confirms. */
+export type ProjectDeletePreview = {
+  groupId: string;
+  groupName: string;
+  primaryPath: string;
+  legacy: boolean;
+  projectPaths: string[];
+  /** Roots another project also claims; they are never deleted. */
+  sharedRoots: string[];
+  sessionCount: number;
+  scheduledTaskCount: number;
+  hasMemory: boolean;
+  hasInstructions: boolean;
+  /** Running work; the delete is blocked while either list is non-empty. */
+  runningSessionIds: string[];
+  runningTaskRunIds: string[];
+};
+
+/** The rows a confirmed project delete actually removed. */
+export type ProjectDeleteResult = {
+  groupId: string;
+  primaryPath: string;
+  sessionIds: string[];
+  /** `projects` rows no longer referencing anything. */
+  projectPaths: string[];
+  /** Roots kept because another project or a row still references them. */
+  retainedProjectPaths: string[];
+  scheduledTaskIds: string[];
+  workspaceCleared: boolean;
+};
+
 export type PullRequestSummary = {
   number: number;
   title: string;

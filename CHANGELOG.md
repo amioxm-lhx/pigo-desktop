@@ -12,6 +12,14 @@ interactive REPL/TUI.
 ## [Unreleased]
 
 ### Added
+- **Desktop: delete a project without touching its files** (ADR 0258). A
+  project's conversations, scheduled tasks, project memory/instructions and
+  owned `projects` rows are removed in one transaction, while the project
+  folders and every file in them stay byte-for-byte untouched. Shared-root
+  conversations are retained, running work blocks the delete with
+  `PROJECT_HAS_RUNNING_SESSIONS`, and a `sessionPurge` tombstone prevents the
+  boot sweep from resurrecting conversations whose transcript cleanup was
+  interrupted.
 - **Tool confirmations in the Feishu channel when driving desktop sessions**:
   a high-risk tool used to show its approval dialog only in the desktop window,
   leaving a remote chat with no way to answer. The loopback control endpoint now

@@ -1441,6 +1441,26 @@ export const de = {
     pin: "Projekt anpinnen",
     unpin: "Projekt lösen",
     remove: "Aus Projekten entfernen",
+    deleteProject: "Projekt löschen",
+    deleteTitle: "Projekt löschen",
+    deleteDescription:
+      "Dies entfernt das Projekt, seine Unterhaltungen, geplanten Aufgaben und Erinnerungen aus der App. Der Ordner und alle darin enthaltenen Dateien bleiben unberührt.",
+    deleteSummary_one: "{{count}} Unterhaltung wird gelöscht",
+    deleteSummary_other: "{{count}} Unterhaltungen werden gelöscht",
+    deleteTasks_one: "{{count}} geplante Aufgabe wird gelöscht",
+    deleteTasks_other: "{{count}} geplante Aufgaben werden gelöscht",
+    deleteMemoryIncluded:
+      "Projektgedächtnis und -anweisungen werden gelöscht.",
+    deleteSharedRoots:
+      "Diese Ordner werden auch von anderen Projekten verwendet und bleiben daher: {{paths}}",
+    deleteRunningBlocked:
+      "Stoppen Sie die laufende Arbeit in diesem Projekt, bevor Sie es löschen.",
+    deleteFilesSafe: "Es werden keine Dateien im Projektordner gelöscht.",
+    deleteConfirm: "Projekt löschen",
+    deleteBusy: "Wird gelöscht…",
+    deleteLoading: "Wird geladen…",
+    deleteFailed: "Dieses Projekt konnte nicht geladen werden.",
+    deleteCancelled: "Abbrechen",
     searchPlaceholder: "Projekte durchsuchen",
     clearSearch: "Suche löschen",
     resultCount_one: "{{count}} von {{total}} Projekt",

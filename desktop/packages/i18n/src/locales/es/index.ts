@@ -1441,6 +1441,27 @@ export const es = {
     pin: "Fijar proyecto",
     unpin: "Desanclar proyecto",
     remove: "Quitar de Proyectos",
+    deleteProject: "Eliminar proyecto",
+    deleteTitle: "Eliminar proyecto",
+    deleteDescription:
+      "Esto quita el proyecto, sus conversaciones, tareas programadas y memoria de la aplicación. La carpeta y todos sus archivos permanecen intactos.",
+    deleteSummary_one: "Se eliminará {{count}} conversación",
+    deleteSummary_other: "Se eliminarán {{count}} conversaciones",
+    deleteTasks_one: "Se eliminará {{count}} tarea programada",
+    deleteTasks_other: "Se eliminarán {{count}} tareas programadas",
+    deleteMemoryIncluded:
+      "Se eliminarán la memoria y las instrucciones del proyecto.",
+    deleteSharedRoots:
+      "Estas carpetas también las usan otros proyectos, así que se conservan: {{paths}}",
+    deleteRunningBlocked:
+      "Detén el trabajo en curso de este proyecto antes de eliminarlo.",
+    deleteFilesSafe:
+      "No se eliminará ningún archivo de la carpeta del proyecto.",
+    deleteConfirm: "Eliminar proyecto",
+    deleteBusy: "Eliminando…",
+    deleteLoading: "Cargando…",
+    deleteFailed: "No se pudo cargar este proyecto.",
+    deleteCancelled: "Cancelar",
     searchPlaceholder: "Buscar proyectos",
     clearSearch: "Borrar búsqueda",
     resultCount_one: "{{count}} de {{total}} proyecto",
