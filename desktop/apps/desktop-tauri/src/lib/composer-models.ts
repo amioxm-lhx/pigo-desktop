@@ -56,6 +56,7 @@ export function composerModelsForProvider(
     const metadata = (discovered ?? []).find((model) =>
       modelIdsMatch(model.modelId, modelId),
     );
+    const binding = composerModelBinding(provider, modelId);
     const row: ModelInfo = metadata
       ? { ...metadata, modelId, providerId: provider.id }
       : {
@@ -65,6 +66,12 @@ export function composerModelsForProvider(
           capabilities: ["text"],
           source: "user" as const,
         };
+    // The binding is the user's explicit choice; discovery only supplies a
+    // fallback when the endpoint or catalog has no limit for this model.
+    if (binding) {
+      row.contextWindow = binding.contextWindow || row.contextWindow;
+      row.maxTokens = binding.maxTokens || row.maxTokens;
+    }
     const displayName = composerModelDisplayName(provider, modelId, row.displayName);
     return displayName === row.displayName ? row : { ...row, displayName };
   });

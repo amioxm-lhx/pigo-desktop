@@ -80,7 +80,8 @@ pub struct Decision {
     pub created_at: String,
 }
 
-const DECISION_SELECT: &str = "SELECT id, employee_id, employee_name, run_id, board, title, verdict,
+const DECISION_SELECT: &str =
+    "SELECT id, employee_id, employee_name, run_id, board, title, verdict,
             inputs_json, evidence_json, dispatched_json, suggestion_id, note, created_at
      FROM staff_decisions";
 
@@ -138,7 +139,8 @@ fn dispatch_scope(db: &Database, employee: &Employee) -> Result<DispatchScope> {
         targets: Vec::new(),
         verbs: Vec::new(),
     };
-    let (Some(workflow_id), Some(version)) = (employee.workflow_id.as_deref(), employee.workflow_version)
+    let (Some(workflow_id), Some(version)) =
+        (employee.workflow_id.as_deref(), employee.workflow_version)
     else {
         return Ok(scope);
     };
@@ -267,7 +269,10 @@ pub fn assign_directive(db: &Database, input: &Value) -> Result<Directive> {
         bail!("INVALID_ARGUMENT: {} 不能给自己派活", issuer.name);
     }
     if target.layer != "worker" {
-        bail!("PERMISSION_DENIED: {} 不是基层员工，派活只能派给基层", target.name);
+        bail!(
+            "PERMISSION_DENIED: {} 不是基层员工，派活只能派给基层",
+            target.name
+        );
     }
     if target.status != "running" {
         bail!(
@@ -376,9 +381,12 @@ pub fn record_decision(db: &Database, input: &Value) -> Result<Decision> {
         );
     }
     let run_id = optional_str(input, "runId");
-    let board = optional_str(input, "board")
-        .unwrap_or_else(|| employee.board.clone());
-    let title = bounded("the decision title", required_str(input, "title")?, MAX_TITLE_CHARS)?;
+    let board = optional_str(input, "board").unwrap_or_else(|| employee.board.clone());
+    let title = bounded(
+        "the decision title",
+        required_str(input, "title")?,
+        MAX_TITLE_CHARS,
+    )?;
     let verdict = optional_str(input, "verdict")
         .map(|text| bounded("the verdict", text, MAX_VERDICT_CHARS))
         .transpose()?
@@ -427,11 +435,7 @@ pub fn record_decision(db: &Database, input: &Value) -> Result<Decision> {
             Err(error) => refused.push(error.to_string()),
         }
     }
-    let note = bounded(
-        "the refusal note",
-        refused.join(" / "),
-        MAX_NOTE_CHARS,
-    )?;
+    let note = bounded("the refusal note", refused.join(" / "), MAX_NOTE_CHARS)?;
     db.conn().execute(
         "UPDATE staff_decisions SET dispatched_json = ?2, note = ?3 WHERE id = ?1",
         params![id, serde_json::to_string(&dispatched)?, note],
@@ -513,7 +517,10 @@ pub fn board_brief(db: &Database, input: &Value) -> Result<Value> {
                 .collect::<Vec<_>>()
                 .join(" / ")
         ));
-        notes.push("- [看板] 这些是「我们打算说什么」，还没发生的事：已发布的那几条才有真实反馈。".to_string());
+        notes.push(
+            "- [看板] 这些是「我们打算说什么」，还没发生的事：已发布的那几条才有真实反馈。"
+                .to_string(),
+        );
         for row in content_rows(db, limit)? {
             notes.push(row);
         }
@@ -546,10 +553,7 @@ pub fn board_brief(db: &Database, input: &Value) -> Result<Value> {
     }
 
     if let Some(employee_id) = optional_str(input, "employeeId") {
-        let mine = list_directives(
-            db,
-            &json!({ "issuerEmployeeId": employee_id, "limit": 8 }),
-        )?;
+        let mine = list_directives(db, &json!({ "issuerEmployeeId": employee_id, "limit": 8 }))?;
         for directive in mine {
             let task = directive
                 .payload
@@ -567,17 +571,15 @@ pub fn board_brief(db: &Database, input: &Value) -> Result<Value> {
             notes.push(format!(
                 "- [配额] 今天还能派 {} 件活",
                 directive_quota(
-                    &get_employee(db, &employee_id)?
-                        .ok_or_else(|| anyhow!("NOT_FOUND: employee {employee_id} does not exist"))?
+                    &get_employee(db, &employee_id)?.ok_or_else(|| anyhow!(
+                        "NOT_FOUND: employee {employee_id} does not exist"
+                    ))?
                 ) - directives_today(db, &employee_id)?
             ));
         }
     }
 
-    let open = list_suggestions(
-        db,
-        &json!({ "board": board, "status": "open", "limit": 5 }),
-    )?;
+    let open = list_suggestions(db, &json!({ "board": board, "status": "open", "limit": 5 }))?;
     for suggestion in open {
         notes.push(format!(
             "- [等你定] {}（{}）",
@@ -625,12 +627,7 @@ fn lead_rows(db: &Database, limit: i64) -> Result<Vec<String>> {
         let quote: String = row.get(5)?;
         Ok(format!(
             "- [线索][{}·{}分] {}（{}）{} 原话：{}",
-            stage,
-            score,
-            title,
-            site,
-            author,
-            quote
+            stage, score, title, site, author, quote
         ))
     })?;
     Ok(rows

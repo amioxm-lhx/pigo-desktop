@@ -49,6 +49,10 @@ pub const PROXY_HOST: &[(&str, &str)] = &[
         "pi-desktop/project-group/instructions/save",
         "project.group.instructions.set",
     ),
+    (
+        "pi-desktop/project-group/deletePreview",
+        "project.group.deletePreview",
+    ),
     ("pi-desktop/project/clear", "workspace.clear"),
     ("pi-desktop/project/memory/get", "project.memory.get"),
     ("pi-desktop/project/memory/save", "project.memory.set"),

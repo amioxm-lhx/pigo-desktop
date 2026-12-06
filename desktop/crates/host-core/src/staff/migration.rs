@@ -73,7 +73,12 @@ pub(crate) fn migrate_managers(conn: &rusqlite::Connection, path: &Path) -> Resu
     add_column(&tx, "staff_directives", "issuer_employee_id", "TEXT")?;
     add_column(&tx, "staff_directives", "reason_run_id", "TEXT")?;
     add_column(&tx, "staff_directives", "deadline_at", "INTEGER")?;
-    add_column(&tx, "staff_directives", "priority", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column(
+        &tx,
+        "staff_directives",
+        "priority",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
     add_column(&tx, "staff_directives", "claimed_run_id", "TEXT")?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit().context("commit managers migration")?;
@@ -85,12 +90,7 @@ pub(crate) fn migrate_managers(conn: &rusqlite::Connection, path: &Path) -> Resu
 /// The schema file is the source of truth and every table in it is created
 /// `IF NOT EXISTS`, but SQLite has no such form for a column, so a migration
 /// that has to add one reads the table's own description first.
-fn add_column(
-    tx: &rusqlite::Transaction<'_>,
-    table: &str,
-    column: &str,
-    ddl: &str,
-) -> Result<()> {
+fn add_column(tx: &rusqlite::Transaction<'_>, table: &str, column: &str, ddl: &str) -> Result<()> {
     let mut stmt = tx.prepare(&format!("PRAGMA table_info({table})"))?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
     let mut held = false;

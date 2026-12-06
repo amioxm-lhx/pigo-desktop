@@ -21,7 +21,6 @@
  * owner who adopted it and another way for one who pressed the layout button,
  * so the two are kept in step here by hand.
  */
-
 use super::*;
 use crate::providers::{create_provider, list_providers, ProviderCreateInput};
 use serde_json::json;
@@ -94,7 +93,6 @@ pub(super) fn local_offset_minutes() -> i64 {
     i64::from(chrono::Local::now().offset().fix().local_minus_utc()) / 60
 }
 
-
 /// Every blueprint the console offers, in the order it shows them.
 pub fn presets() -> Vec<Preset> {
     let mut all = founding::blueprints();
@@ -163,11 +161,7 @@ fn holds_older_blueprint(db: &Database, employee: &Employee, blueprint: &Value) 
 /// employee, and the second call must still refuse to create a duplicate of
 /// whichever name it already finds. A name the blueprint itself shipped under
 /// before counts too, so renaming a blueprint never hires a second employee.
-pub fn install_presets(
-    db: &Database,
-    secrets: &SecretStore,
-    params: &Value,
-) -> Result<Value> {
+pub fn install_presets(db: &Database, secrets: &SecretStore, params: &Value) -> Result<Value> {
     let wanted: Vec<String> = match params.get("ids") {
         Some(Value::Array(values)) => values
             .iter()

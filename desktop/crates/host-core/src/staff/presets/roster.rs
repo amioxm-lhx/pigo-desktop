@@ -12,7 +12,6 @@
  * makes an unattended pipeline debuggable: when a post is wrong, the row that
  * said what to write and the row that says who will say it are both there.
  */
-
 use super::super::*;
 use super::{local_offset_minutes, Preset};
 use serde_json::json;
@@ -34,13 +33,7 @@ const AFTERSALES_TIMES: [&str; 1] = ["19:30"];
 
 /// The five, in the order the work reaches them.
 pub(super) fn blueprints() -> Vec<Preset> {
-    vec![
-        writer(),
-        poster(),
-        receptionist(),
-        closer(),
-        aftersales(),
-    ]
+    vec![writer(), poster(), receptionist(), closer(), aftersales()]
 }
 
 fn writer() -> Preset {

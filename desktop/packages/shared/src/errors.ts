@@ -153,6 +153,13 @@ export const ErrorCodes = {
    * owning project; the code is the contract.
    */
   PRIMARY_ROOT_CONFLICT: "PRIMARY_ROOT_CONFLICT",
+  /** `project.group.delete` could not resolve the project (stale UI or legacy id). */
+  PROJECT_NOT_FOUND: "PROJECT_NOT_FOUND",
+  /**
+   * `project.group.delete` refused because the project still has a running turn,
+   * collaboration target or scheduled run. The user must stop the work first.
+   */
+  PROJECT_HAS_RUNNING_SESSIONS: "PROJECT_HAS_RUNNING_SESSIONS",
   SESSION_NOT_FOUND: "SESSION_NOT_FOUND",
   HOST_SHUTTING_DOWN: "HOST_SHUTTING_DOWN",
   LIMIT_EXCEEDED: "LIMIT_EXCEEDED",

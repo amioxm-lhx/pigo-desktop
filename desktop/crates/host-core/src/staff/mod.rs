@@ -33,16 +33,16 @@ pub(crate) use crate::secrets::SecretStore;
 
 mod advice;
 mod analysis;
-mod decisions;
 mod contents;
 mod credentials;
 mod data;
+mod decisions;
 mod employees;
 mod leads;
-mod report;
 mod memory;
 mod migration;
 mod presets;
+mod report;
 mod rpc;
 mod schedule;
 mod watch;
@@ -51,8 +51,8 @@ mod workflow;
 #[allow(unused_imports)]
 pub use decisions::{
     assign_directive, board_brief, claim_directive, directive_brief, dispatch_scope_of,
-    list_decisions,
-    record_decision, BOARD_ACTIONS, DIRECTIVE_VERBS, DEFAULT_MAX_DIRECTIVES_PER_DAY,
+    list_decisions, record_decision, BOARD_ACTIONS, DEFAULT_MAX_DIRECTIVES_PER_DAY,
+    DIRECTIVE_VERBS,
 };
 
 pub(crate) use migration::{
@@ -64,6 +64,11 @@ pub(crate) use schedule::{claim_due, recover, start_run, Schedule};
 
 // The domain surface is consumed one slice at a time -- RPC today, the residency
 // loop next -- so an export here may legitimately have no caller yet.
+#[allow(unused_imports)]
+pub use contents::{
+    content_status_counts, get_content, list_contents, set_content_status, upsert_content, Content,
+    CONTENT_OPEN_STATUSES, CONTENT_STATUSES,
+};
 #[allow(unused_imports)]
 pub use credentials::{
     create_profile, delete_profile, get_profile, list_profiles, resolve_profile_secret,
@@ -77,10 +82,21 @@ pub use employees::{
     EMPLOYEE_LAYERS, EMPLOYEE_STATUSES,
 };
 #[allow(unused_imports)]
+pub use leads::{
+    get_lead, lead_stage_counts, list_leads, move_lead, upsert_lead, Lead, LEAD_OPEN_STAGES,
+    LEAD_STAGES,
+};
+#[allow(unused_imports)]
 pub use memory::{
     publish_memory, query_memory, retire_memory, supersede_memory, write_memory, MemoryFilter,
     MemoryItem, MemoryWriteInput, MEMORY_KINDS, MEMORY_SCOPES, MEMORY_SOURCE_KINDS,
     MEMORY_STATUSES,
+};
+#[allow(unused_imports)]
+pub use presets::{install_presets, list_presets, presets, Preset, PRESET_IDS};
+#[allow(unused_imports)]
+pub use report::{
+    day_bounds, list_metrics, local_day, report_summary, upsert_metric, Metric, METRIC_DIMENSIONS,
 };
 #[allow(unused_imports)]
 pub use workflow::{
@@ -88,27 +104,11 @@ pub use workflow::{
     list_workflows, parse_graph, update_workflow, Graph, MemoryPlan, Workflow, WorkflowStep,
     WorkflowVersion, NODE_KINDS, SOURCE_CHANNELS, WORKFLOW_STATUSES,
 };
-#[allow(unused_imports)]
-pub use presets::{install_presets, list_presets, presets, Preset, PRESET_IDS};
-#[allow(unused_imports)]
-pub use leads::{
-    get_lead, lead_stage_counts, list_leads, move_lead, upsert_lead, Lead, LEAD_OPEN_STAGES,
-    LEAD_STAGES,
-};
-#[allow(unused_imports)]
-pub use contents::{
-    content_status_counts, get_content, list_contents, set_content_status, upsert_content, Content,
-    CONTENT_OPEN_STATUSES, CONTENT_STATUSES,
-};
-#[allow(unused_imports)]
-pub use report::{
-    day_bounds, list_metrics, local_day, report_summary, upsert_metric, Metric, METRIC_DIMENSIONS,
-};
 // The return leg of the loop: what the world did after we spoke.
 #[allow(unused_imports)]
 pub use watch::{
-    fingerprint_of, ingest_watch, watch_summary, watch_targets, WatchTarget,
-    DEFAULT_WATCH_TARGETS, MAX_WATCH_TARGETS,
+    fingerprint_of, ingest_watch, watch_summary, watch_targets, WatchTarget, DEFAULT_WATCH_TARGETS,
+    MAX_WATCH_TARGETS,
 };
 
 // The ledger behind the data page: what each station holds, and what a
@@ -120,13 +120,13 @@ pub use data::{
 };
 
 #[allow(unused_imports)]
-pub use analysis::derive_suggestions;
-#[allow(unused_imports)]
 pub use advice::{
     create_suggestion, decide_suggestion, get_directive, get_suggestion, list_directives,
     list_suggestions, update_directive, Directive, Evidence, Suggestion, DIRECTIVE_STATUSES,
     SUGGESTION_BOARDS, SUGGESTION_STATUSES,
 };
+#[allow(unused_imports)]
+pub use analysis::derive_suggestions;
 
 /// Staff tables, shared by fresh creation and the v16 -> v17 migration.
 pub(crate) const SCHEMA: &str = include_str!("schema.sql");

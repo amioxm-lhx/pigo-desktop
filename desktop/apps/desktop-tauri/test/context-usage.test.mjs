@@ -58,7 +58,7 @@ test("an absent or unrecognised display value keeps the remaining default", () =
   assert.equal(resolveContextUsageDisplay(null), "remaining");
 });
 
-test("context window prefers the selected model catalog over provider fallback", () => {
+test("context window prefers the configured binding, then catalog, then provider", () => {
   const providerModels = {
     provider: [
       {
@@ -100,7 +100,7 @@ test("context window prefers the selected model catalog over provider fallback",
   );
   assert.equal(
     resolveContextWindow("provider", "gpt-5.6-luna", providerModels, providers),
-    1_050_000,
+    128_000,
   );
   assert.equal(
     resolveContextWindow("provider", "unknown-model", providerModels, providers),

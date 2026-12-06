@@ -149,7 +149,9 @@ fn suggestion_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Suggestion> 
         status: row.get(8)?,
         directive: serde_json::from_str::<Value>(&directive)
             .ok()
-            .filter(|value| value.is_object() && value.as_object().is_some_and(|map| !map.is_empty()))
+            .filter(|value| {
+                value.is_object() && value.as_object().is_some_and(|map| !map.is_empty())
+            })
             .and_then(|value| serde_json::from_value(value).ok()),
         result_note: row.get(10)?,
         decided_at: row.get::<_, Option<i64>>(11)?.map(ms_to_ts),
@@ -265,11 +267,7 @@ pub fn create_suggestion(db: &Database, input: &Value) -> Result<Suggestion> {
         .unwrap_or_else(|| json!({}));
     let suggestion_id = Uuid::new_v4().to_string();
     let now = now_ms();
-    let text = |key: &str| -> String {
-        optional_str(input, key)
-            .map(bound)
-            .unwrap_or_default()
-    };
+    let text = |key: &str| -> String { optional_str(input, key).map(bound).unwrap_or_default() };
     db.conn().execute(
         "INSERT INTO staff_suggestions
            (id, board, title, body, action, impact, cost_note, evidence_json, status,
@@ -296,16 +294,17 @@ pub fn get_suggestion(db: &Database, id: &str) -> Result<Option<Suggestion>> {
     let mut stmt = db
         .conn()
         .prepare(&format!("{SUGGESTION_SELECT} WHERE id = ?1"))?;
-    let mut suggestion = match stmt.query_row(params![id], suggestion_from_row).optional()? {
+    let mut suggestion = match stmt
+        .query_row(params![id], suggestion_from_row)
+        .optional()?
+    {
         Some(suggestion) => suggestion,
         None => return Ok(None),
     };
     let mut stmt = db.conn().prepare(&format!(
         "{DIRECTIVE_SELECT} WHERE suggestion_id = ?1 ORDER BY created_at DESC, id LIMIT 1"
     ))?;
-    suggestion.directive = stmt
-        .query_row(params![id], directive_from_row)
-        .optional()?;
+    suggestion.directive = stmt.query_row(params![id], directive_from_row).optional()?;
     Ok(Some(suggestion))
 }
 
@@ -463,7 +462,10 @@ pub fn list_directives(db: &Database, filter: &Value) -> Result<Vec<Directive>> 
          LIMIT ?5"
     );
     let mut stmt = db.conn().prepare(&sql)?;
-    let rows = stmt.query_map(params![status, employee_id, board, issuer, limit], directive_from_row)?;
+    let rows = stmt.query_map(
+        params![status, employee_id, board, issuer, limit],
+        directive_from_row,
+    )?;
     let mut directives = Vec::new();
     for row in rows {
         directives.push(row?);

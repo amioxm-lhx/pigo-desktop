@@ -90,10 +90,7 @@ pub fn deliver_async(app: &AppHandle, state: &Arc<AppState>, message: Value) {
 pub async fn settle_turn(app: &AppHandle, state: &Arc<AppState>, turn_id: &str) {
     let settled = state
         .host
-        .call(
-            "session.collaboration.settle",
-            json!({ "turnId": turn_id }),
-        )
+        .call("session.collaboration.settle", json!({ "turnId": turn_id }))
         .await;
     match settled {
         Ok(value) => {

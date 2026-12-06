@@ -887,15 +887,7 @@ async fn resolve_provider_config(
                 "supportedThinkingLevels": [],
             })
         });
-    if let Some(value) = provider.get("contextWindow").and_then(|v| v.as_u64()) {
-        model_config["contextWindow"] = json!(value);
-        model_config["limit"]["context"] = json!(value);
-        model_config["limit"]["input"] = json!(value);
-    }
-    if let Some(value) = provider.get("maxOutputTokens").and_then(|v| v.as_u64()) {
-        model_config["maxTokens"] = json!(value);
-        model_config["limit"]["output"] = json!(value);
-    }
+    crate::launch::apply_model_limit_overrides(provider, model_id, &mut model_config);
     let mut supported_levels = string_array(provider.get("supportedThinkingLevels"));
     if supported_levels.is_empty() {
         supported_levels = string_array(model_config.get("supportedThinkingLevels"));

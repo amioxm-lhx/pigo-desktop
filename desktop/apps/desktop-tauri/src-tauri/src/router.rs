@@ -402,6 +402,34 @@ pub async fn route(
             state.plugins.abort_extension_prompts(&session_id);
             envelope_result("host", result)
         }
+        "pi-desktop/project-group/delete" => {
+            let result = state
+                .host
+                .call("project.group.delete", params.clone())
+                .await;
+            if let Ok(payload) = &result {
+                let ids = payload
+                    .get("deleted")
+                    .and_then(|deleted| deleted.get("sessionIds"))
+                    .and_then(Value::as_array)
+                    .map(|ids| {
+                        ids.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                for id in ids {
+                    let _ = state
+                        .sidecar
+                        .call("agent.disposeSession", json!({ "sessionId": id }))
+                        .await;
+                    state.active_turns.lock().unwrap().remove(&id);
+                    state.plugins.abort_extension_prompts(&id);
+                }
+            }
+            envelope_result("host", result)
+        }
         "pi-desktop/session/moveProject"
         | "pi-desktop/session/replaceMessages"
         | "pi-desktop/session/activateRevision" => {

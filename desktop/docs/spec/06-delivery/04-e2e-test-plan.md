@@ -11330,3 +11330,43 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Acceptance**: F (persistence), H (diagnostics)
 - **Milestone**: M6+
 - **Status**: Partially automated. `apps/desktop/test/staff-overview.test.mjs` covers the counters, the day window, and the exception list; the rendered page is not automated.
+
+#### E2E-PROJECT-delete-cascades-sessions: Deleting a project removes its conversations and memory
+
+- **Preconditions**: A logical project with two conversations, one scheduled task, project memory and instructions; one conversation is bound explicitly, the other only inherits the primary root.
+- **Steps**: 1) Open the project menu and choose Delete project. 2) Read the confirmation summary, then confirm. 3) Reload the app and reopen the project list.
+- **Expected**: The summary lists both conversations, the scheduled task and the project memory; after confirming, both conversations and their transcripts are gone, the scheduled task is gone, `projectGroupMemory`/`projectGroupInstructions` are gone, and the project row no longer appears. Neither conversation is restored after reload.
+- **Specs linked**: `03-runtime/04-data-storage.md`, `04-ux/09-interaction-patterns.md`; ADR 0258
+- **Acceptance**: F (persistence)
+- **Milestone**: M6+
+- **Status**: Partially automated. Rust unit tests cover ownership and cascade; `test/project-delete.test.mjs` covers the renderer contract.
+
+#### E2E-PROJECT-keeps-workspace-files: Deleting a project never deletes files in its folders
+
+- **Preconditions**: A project folder containing source files, a generated report, `.git`, and `.pi` configuration.
+- **Steps**: 1) Delete the project. 2) Inspect the folder and its files.
+- **Expected**: The project disappears from the app, but every folder and file is byte-for-byte untouched. No recursive filesystem deletion of the project root is performed at any point.
+- **Specs linked**: `03-runtime/04-data-storage.md`; ADR 0258
+- **Acceptance**: F (persistence)
+- **Milestone**: M6+
+- **Status**: Automated at the host boundary (Rust unit test asserts a file in the primary root survives).
+
+#### E2E-PROJECT-shared-root-keeps-other-project: A shared root survives one project's deletion
+
+- **Preconditions**: Project A has primary `P` and shared root `S`; Project B has primary `Q` and shared root `S`; an unbound conversation exists on `S`, and one conversation on `S` is bound to A.
+- **Steps**: 1) Preview and delete Project A.
+- **Expected**: The preview names `S` as shared. The conversation bound to A is deleted; the unbound conversation on `S` is retained; Project B and its conversation remain; `S` keeps its `projects` row because B still claims it.
+- **Specs linked**: `03-runtime/04-data-storage.md`; ADR 0257, ADR 0258
+- **Acceptance**: F (persistence)
+- **Milestone**: M6+
+- **Status**: Automated (Rust unit test `delete_keeps_shared_root_and_ambiguous_unbound_session`).
+
+#### E2E-PROJECT-blocked-while-session-running: A running conversation blocks project deletion
+
+- **Preconditions**: A project with a conversation whose turn is running, or whose scheduled task run is running.
+- **Steps**: 1) Open the delete confirmation. 2) Try to confirm.
+- **Expected**: The dialog reports the running work and disables confirmation; the host returns `PROJECT_HAS_RUNNING_SESSIONS` if called directly; no session, task, memory or row is modified. After the work stops, the same delete succeeds.
+- **Specs linked**: `03-runtime/06-host-rpc-protocol.md`, `04-ux/09-interaction-patterns.md`; ADR 0258
+- **Acceptance**: F (persistence), E (tools & permissions)
+- **Milestone**: M6+
+- **Status**: Partially automated. Rust unit test covers the refusal and the untouched state.

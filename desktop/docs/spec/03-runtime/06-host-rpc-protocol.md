@@ -236,6 +236,16 @@ type ToolBudgetHealth = {
   remain authoritative. Builtin tools default to the primary root; absolute
   paths under registered additional roots use the same canonical containment
   resolver and never become arbitrary external access.
+- `project.group.deletePreview({ groupId })` — returns the conversations, tasks,
+  memory/instructions and shared roots a delete would affect, plus any running
+  session ids that block it. It changes nothing. `groupId` may be a `legacy:`
+  projection id, and `{ path }` remains accepted for older callers.
+- `project.group.delete({ groupId })` — deletes the project's conversations,
+  transcript artefacts, scheduled tasks, group memory/instructions and
+  now-unreferenced `projects` rows in one transaction, then removes the
+  transcript/scratch/review files. It never deletes files inside the project
+  folders. Returns `PROJECT_HAS_RUNNING_SESSIONS` while any owned turn,
+  collaboration target or task run is running (ADR 0258).
 
 ### Secrets
 - `secrets.set`
@@ -1012,8 +1022,10 @@ numeric slot; the string is the contract, the number is transport detail.
 | 1006 | RATE_LIMITED | a per-caller budget window was exhausted |
 | 1007 | NOT_FOUND | entity missing |
 | 1007 | SESSION_NOT_FOUND | the named session does not exist; tool requests never fall back to the global workspace |
+| 1007 | PROJECT_NOT_FOUND | `project.group.deletePreview` / `delete` could not resolve the project |
 | 1008 | CONFLICT | busy/conflict state |
 | 1008 | AGENT_BUSY | the session has a running turn |
+| 1008 | PROJECT_HAS_RUNNING_SESSIONS | `project.group.delete` refused because a turn, collaboration target or task run is still running |
 | 1009 | PLUGIN_INVALID | manifest/validation failure |
 | 1010 | PLUGIN_LOAD_FAILED | enable/load failure |
 | 1011 | PROTOCOL_MISMATCH | `app.handshake` protocol version mismatch |

@@ -6,6 +6,7 @@ import type {
 import { api } from "../../lib/api";
 import {
   rememberProject,
+  removeRecentProject,
   renameRecentProject,
   setProjectPinned,
 } from "../../lib/recent-projects";
@@ -58,6 +59,89 @@ export type ProjectSliceDependencies = StoreAccess & {
   persistCurrentSidebar: (getState: () => AppState) => void;
 };
 
+function omitSessionKeys<T>(
+  record: Record<string, T>,
+  ids: Iterable<string>,
+  withoutRecordKey: <U>(record: Record<string, U>, key: string) => Record<string, U>,
+): Record<string, T> {
+  let next = record;
+  for (const id of ids) next = withoutRecordKey(next, id);
+  return next;
+}
+
+/** Drop renderer-local metadata for project rows that no longer exist. */
+function omitProjectPaths<T>(
+  record: Record<string, T>,
+  paths: Set<string>,
+): Record<string, T> {
+  let changed = false;
+  const next: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (paths.has(normalizeProjectPath(key) ?? key)) {
+      changed = true;
+      continue;
+    }
+    next[key] = value;
+  }
+  return changed ? next : record;
+}
+
+/**
+ * Pure local cleanup for sessions that no longer exist on the host. Shared by
+ * single-session delete and project delete so the two surfaces cannot drift.
+ */
+function forgetSessions(
+  state: AppState,
+  sessionIds: string[],
+  withoutRecordKey: <T>(record: Record<string, T>, key: string) => Record<string, T>,
+): Partial<AppState> {
+  if (sessionIds.length === 0) return {};
+  const ids = new Set(sessionIds);
+  const sessionMeta = { ...state.sessionMeta };
+  for (const id of sessionIds) delete sessionMeta[id];
+
+  let pendingPermissions = state.pendingPermissions;
+  let pendingAsks = state.pendingAsks;
+  let panes: Pick<AppState, "retainedSessionIds" | "retainedTranscripts"> = state;
+  for (const id of sessionIds) {
+    pendingPermissions = clearSessionPermissions(pendingPermissions, id);
+    pendingAsks = clearSessionAsks(pendingAsks, id);
+    panes = releaseSessionPane(panes, id);
+  }
+
+  const activeRemoved = Boolean(state.activeSessionId && ids.has(state.activeSessionId));
+  const retainedNav = state.navStack.filter((entry) => !ids.has(entry.sessionId ?? ""));
+  const navStack =
+    retainedNav.length > 0 ? retainedNav : [{ page: "chat" as const }];
+  return {
+    ...panes,
+    sessionMeta,
+    sessions: state.sessions.filter((session) => !ids.has(session.id)),
+    runningSessions: omitSessionKeys(state.runningSessions, ids, withoutRecordKey),
+    agentStatuses: omitSessionKeys(state.agentStatuses, ids, withoutRecordKey),
+    sessionOutcomes: omitSessionKeys(state.sessionOutcomes, ids, withoutRecordKey),
+    queuedPrompts: omitSessionKeys(state.queuedPrompts, ids, withoutRecordKey),
+    workPanelContexts: omitSessionKeys(state.workPanelContexts, ids, withoutRecordKey),
+    pendingPermissions,
+    pendingAsks,
+    latestTurnResults: omitSessionKeys(state.latestTurnResults, ids, withoutRecordKey),
+    planningStates: omitSessionKeys(state.planningStates, ids, withoutRecordKey),
+    pendingPlans: omitSessionKeys(state.pendingPlans, ids, withoutRecordKey),
+    planCheckpoints: omitSessionKeys(state.planCheckpoints, ids, withoutRecordKey),
+    sessionCompactions: omitSessionKeys(state.sessionCompactions, ids, withoutRecordKey),
+    sessionHistory: omitSessionKeys(state.sessionHistory, ids, withoutRecordKey),
+    activeSessionId: activeRemoved ? undefined : state.activeSessionId,
+    selectingSessionId:
+      state.selectingSessionId && ids.has(state.selectingSessionId)
+        ? undefined
+        : state.selectingSessionId,
+    messages: activeRemoved ? [] : state.messages,
+    isRunning: activeRemoved ? false : state.isRunning,
+    navStack,
+    navIndex: Math.min(state.navIndex, navStack.length - 1),
+  };
+}
+
 export function createProjectSlice({
   get,
   set,
@@ -89,6 +173,7 @@ export function createProjectSlice({
   | "renameSession"
   | "moveSessionProject"
   | "deleteSession"
+  | "deleteProject"
   | "setSessionSort"
   | "setSessionArchiveVisibility"
   | "setSessionView"
@@ -440,63 +525,76 @@ export function createProjectSlice({
       runtime.liveSessionTranscripts.delete(id);
       runtime.sessionOlderLoads.delete(id);
       if (get().activeSessionId === id) get().resetWorkPanelContext();
-      set((state) => {
-        const sessionMeta = { ...state.sessionMeta };
-        delete sessionMeta[id];
-        const sessions = state.sessions.filter((session) => session.id !== id);
-        const runningSessions = { ...state.runningSessions };
-        delete runningSessions[id];
-        const agentStatuses = { ...state.agentStatuses };
-        delete agentStatuses[id];
-        const sessionOutcomes = { ...state.sessionOutcomes };
-        delete sessionOutcomes[id];
-        const queuedPrompts = withoutRecordKey(state.queuedPrompts, id);
-        const workPanelContexts = withoutRecordKey(state.workPanelContexts, id);
-        const pendingPermissions = clearSessionPermissions(
-          state.pendingPermissions,
-          id,
-        );
-        const pendingAsks = clearSessionAsks(state.pendingAsks, id);
-        const latestTurnResults = withoutRecordKey(state.latestTurnResults, id);
-        const planningStates = withoutRecordKey(state.planningStates, id);
-        const pendingPlans = withoutRecordKey(state.pendingPlans, id);
-        const planCheckpoints = withoutRecordKey(state.planCheckpoints, id);
-        const sessionCompactions = withoutRecordKey(state.sessionCompactions, id);
-        const sessionHistory = withoutRecordKey(state.sessionHistory, id);
-        const retainedNav = state.navStack.filter(
-          (entry) => entry.sessionId !== id,
-        );
-        const navStack =
-          retainedNav.length > 0 ? retainedNav : [{ page: "chat" as const }];
-        return {
-          ...releaseSessionPane(state, id),
-          sessionMeta,
-          sessions,
-          runningSessions,
-          agentStatuses,
-          sessionOutcomes,
-          queuedPrompts,
-          workPanelContexts,
-          activeSessionId:
-            state.activeSessionId === id ? undefined : state.activeSessionId,
-          selectingSessionId:
-            state.selectingSessionId === id ? undefined : state.selectingSessionId,
-          messages: state.activeSessionId === id ? [] : state.messages,
-          isRunning: state.activeSessionId === id ? false : state.isRunning,
-          pendingPermissions,
-          pendingAsks,
-          latestTurnResults,
-          planningStates,
-          pendingPlans,
-          planCheckpoints,
-          sessionCompactions,
-          sessionHistory,
-          navStack,
-          navIndex: Math.min(state.navIndex, navStack.length - 1),
-        };
-      });
+      set((state) => forgetSessions(state, [id], withoutRecordKey));
       persistCurrentSidebar(get);
       await get().refreshSessions();
+    },
+
+    deleteProject: async (groupId) => {
+      const intent = runtime.beginNavigationIntent();
+      const { deleted } = await api.deleteProjectGroup(groupId);
+      if (!runtime.navigationIntentIsCurrent(intent)) return;
+
+      for (const id of deleted.sessionIds) {
+        manualSessionTitles.delete(id);
+        runtime.pendingSessionConfigurations.delete(id);
+        runtime.sessionTranscriptCache.delete(id);
+        runtime.sessionHistoryCache.delete(id);
+        runtime.liveSessionTranscripts.delete(id);
+        runtime.sessionOlderLoads.delete(id);
+      }
+      if (
+        get().activeSessionId &&
+        deleted.sessionIds.includes(get().activeSessionId as string)
+      ) {
+        get().resetWorkPanelContext();
+      }
+
+      const deletedPaths = new Set(
+        [deleted.primaryPath, ...deleted.projectPaths]
+          .map((path) => normalizeProjectPath(path))
+          .filter((path): path is string => Boolean(path)),
+      );
+      set((state) => ({
+        ...forgetSessions(state, deleted.sessionIds, withoutRecordKey),
+        projectMeta: omitProjectPaths(state.projectMeta, deletedPaths),
+        projectCollapsed: omitProjectPaths(state.projectCollapsed, deletedPaths),
+        openProjectPaths: state.openProjectPaths.filter(
+          (path) => !deletedPaths.has(normalizeProjectPath(path) ?? path),
+        ),
+        openProjects: state.openProjects.filter(
+          (project) =>
+            !deletedPaths.has(normalizeProjectPath(project.path) ?? project.path),
+        ),
+      }));
+      for (const path of [deleted.primaryPath, ...deleted.projectPaths]) {
+        try {
+          removeRecentProject(path);
+        } catch {
+          // Recent projects are a best-effort renderer cache.
+        }
+      }
+      persistCurrentSidebar(get);
+
+      const activeKey = normalizeProjectPath(get().activeProjectPath);
+      const activeDeleted =
+        deleted.workspaceCleared ||
+        Boolean(activeKey && deletedPaths.has(activeKey));
+      if (activeDeleted) {
+        const fallback = [...get().openProjectPaths]
+          .reverse()
+          .find(
+            (path) =>
+              !deletedPaths.has(normalizeProjectPath(path) ?? path),
+          );
+        if (fallback) {
+          await get().activateProject(fallback, { navigationIntent: intent });
+        } else {
+          await get().clearProject({ navigationIntent: intent });
+        }
+      }
+      await get().refreshSessions();
+      await get().refreshProjectGroupRoots();
     },
 
     setSessionSort: (sort) => {

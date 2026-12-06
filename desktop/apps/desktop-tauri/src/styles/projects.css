@@ -740,3 +740,39 @@
     margin-left: 0;
   }
 }
+
+/* ── Delete project confirmation ───────────────────────────────────────── */
+.project-delete-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.project-delete-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.project-delete-safe,
+.project-delete-shared {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.project-delete-warning {
+  margin: 0;
+  color: var(--ds-danger);
+}
+
+.project-delete-confirm.btn-primary {
+  background: var(--ds-danger);
+  border-color: var(--ds-danger);
+}
+
+.project-delete-confirm.btn-primary:hover:not(:disabled) {
+  filter: brightness(0.94);
+}

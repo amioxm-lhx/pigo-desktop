@@ -124,7 +124,8 @@ fn not_in(column: &str, values: &[String]) -> String {
 
 /// The cited ids as binds, followed by the cutoff the predicate ends with.
 fn binds_for<'a>(cited: &'a [String], cutoff: &'a i64) -> Vec<&'a dyn rusqlite::ToSql> {
-    let mut binds: Vec<&dyn rusqlite::ToSql> = cited.iter().map(|id| id as &dyn rusqlite::ToSql).collect();
+    let mut binds: Vec<&dyn rusqlite::ToSql> =
+        cited.iter().map(|id| id as &dyn rusqlite::ToSql).collect();
     binds.push(cutoff);
     binds
 }
@@ -238,15 +239,40 @@ pub fn data_stats(db: &Database, params: &Value) -> Result<Value> {
     let metric_cutoff = now - metric_days * DAY_MS;
 
     const LEAD_COLUMNS: [&str; 9] = [
-        "title", "site", "url", "author", "quote", "topic", "angle", "tags_json", "note",
+        "title",
+        "site",
+        "url",
+        "author",
+        "quote",
+        "topic",
+        "angle",
+        "tags_json",
+        "note",
     ];
-    const CONTENT_COLUMNS: [&str; 6] =
-        ["title", "channel", "topic", "body", "variant", "published_url"];
+    const CONTENT_COLUMNS: [&str; 6] = [
+        "title",
+        "channel",
+        "topic",
+        "body",
+        "variant",
+        "published_url",
+    ];
     const SUGGESTION_COLUMNS: [&str; 7] = [
-        "title", "body", "action", "impact", "cost_note", "evidence_json", "result_note",
+        "title",
+        "body",
+        "action",
+        "impact",
+        "cost_note",
+        "evidence_json",
+        "result_note",
     ];
-    const DIRECTIVE_COLUMNS: [&str; 5] =
-        ["employee_name", "board", "verb", "payload_json", "result_note"];
+    const DIRECTIVE_COLUMNS: [&str; 5] = [
+        "employee_name",
+        "board",
+        "verb",
+        "payload_json",
+        "result_note",
+    ];
     const METRIC_COLUMNS: [&str; 3] = ["day", "dimension", "label"];
     const RUN_COLUMNS: [&str; 3] = ["steps_json", "results_json", "reports_json"];
     const MEMORY_COLUMNS: [&str; 3] = ["memory_key", "content", "source_ref"];
@@ -264,7 +290,15 @@ pub fn data_stats(db: &Database, params: &Value) -> Result<Value> {
     let dead_binds = binds_for(&dead_cited, &lead_cutoff);
     let (cleanable, cleanable_bytes) =
         weigh(db, "staff_leads", &LEAD_COLUMNS, &dead_clause, &dead_binds)?;
-    stages.push(stage_json("leads", rows, bytes, 0, 0, cleanable, cleanable_bytes));
+    stages.push(stage_json(
+        "leads",
+        rows,
+        bytes,
+        0,
+        0,
+        cleanable,
+        cleanable_bytes,
+    ));
 
     // ---- drafts, and the pieces that left the building ---------------------
     let (rows, bytes) = weigh(
@@ -318,7 +352,15 @@ pub fn data_stats(db: &Database, params: &Value) -> Result<Value> {
         "created_at < ?1",
         &[&metric_cutoff],
     )?;
-    stages.push(stage_json("metrics", rows, bytes, 0, 0, cleanable, cleanable_bytes));
+    stages.push(stage_json(
+        "metrics",
+        rows,
+        bytes,
+        0,
+        0,
+        cleanable,
+        cleanable_bytes,
+    ));
 
     // ---- what the middle managers said, and what came of it ----------------
     let (a_rows, a_bytes) = weigh(db, "staff_suggestions", &SUGGESTION_COLUMNS, "1", &[])?;
@@ -350,7 +392,15 @@ pub fn data_stats(db: &Database, params: &Value) -> Result<Value> {
     // ---- run logs ----------------------------------------------------------
     let (rows, bytes) = weigh(db, "employee_runs", &RUN_COLUMNS, "1", &[])?;
     let (cleanable, cleanable_bytes) = stale_run_reports(db, runs_kept)?;
-    stages.push(stage_json("runs", rows, bytes, 0, 0, cleanable, cleanable_bytes));
+    stages.push(stage_json(
+        "runs",
+        rows,
+        bytes,
+        0,
+        0,
+        cleanable,
+        cleanable_bytes,
+    ));
 
     // ---- shared memory -----------------------------------------------------
     let (live_rows, live_bytes) = weigh(
@@ -381,8 +431,12 @@ pub fn data_stats(db: &Database, params: &Value) -> Result<Value> {
     debug_assert_eq!(stages.len(), LEDGER_STAGES.len());
 
     // The file itself, so the page can say what share of it is this team.
-    let page_count: i64 = db.conn().query_row("PRAGMA page_count", [], |row| row.get(0))?;
-    let page_size: i64 = db.conn().query_row("PRAGMA page_size", [], |row| row.get(0))?;
+    let page_count: i64 = db
+        .conn()
+        .query_row("PRAGMA page_count", [], |row| row.get(0))?;
+    let page_size: i64 = db
+        .conn()
+        .query_row("PRAGMA page_size", [], |row| row.get(0))?;
 
     Ok(json!({
         "stages": stages,
@@ -426,15 +480,40 @@ pub fn prune(db: &Database, params: &Value) -> Result<Value> {
     }
 
     const LEAD_COLUMNS: [&str; 9] = [
-        "title", "site", "url", "author", "quote", "topic", "angle", "tags_json", "note",
+        "title",
+        "site",
+        "url",
+        "author",
+        "quote",
+        "topic",
+        "angle",
+        "tags_json",
+        "note",
     ];
-    const CONTENT_COLUMNS: [&str; 6] =
-        ["title", "channel", "topic", "body", "variant", "published_url"];
+    const CONTENT_COLUMNS: [&str; 6] = [
+        "title",
+        "channel",
+        "topic",
+        "body",
+        "variant",
+        "published_url",
+    ];
     const SUGGESTION_COLUMNS: [&str; 7] = [
-        "title", "body", "action", "impact", "cost_note", "evidence_json", "result_note",
+        "title",
+        "body",
+        "action",
+        "impact",
+        "cost_note",
+        "evidence_json",
+        "result_note",
     ];
-    const DIRECTIVE_COLUMNS: [&str; 5] =
-        ["employee_name", "board", "verb", "payload_json", "result_note"];
+    const DIRECTIVE_COLUMNS: [&str; 5] = [
+        "employee_name",
+        "board",
+        "verb",
+        "payload_json",
+        "result_note",
+    ];
     const METRIC_COLUMNS: [&str; 3] = ["day", "dimension", "label"];
 
     let now = now_ms();
@@ -448,8 +527,10 @@ pub fn prune(db: &Database, params: &Value) -> Result<Value> {
                 let binds = binds_for(&cited, &cutoff);
                 let measured = weigh(db, "staff_contents", &CONTENT_COLUMNS, &clause, &binds)?;
                 if !dry_run {
-                    db.conn()
-                        .execute(&format!("DELETE FROM staff_contents WHERE {clause}"), &binds[..])?;
+                    db.conn().execute(
+                        &format!("DELETE FROM staff_contents WHERE {clause}"),
+                        &binds[..],
+                    )?;
                 }
                 json!({ "rule": rule, "rows": measured.0, "bytes": measured.1 })
             }
@@ -459,8 +540,10 @@ pub fn prune(db: &Database, params: &Value) -> Result<Value> {
                 let binds = binds_for(&cited, &cutoff);
                 let measured = weigh(db, "staff_leads", &LEAD_COLUMNS, &clause, &binds)?;
                 if !dry_run {
-                    db.conn()
-                        .execute(&format!("DELETE FROM staff_leads WHERE {clause}"), &binds[..])?;
+                    db.conn().execute(
+                        &format!("DELETE FROM staff_leads WHERE {clause}"),
+                        &binds[..],
+                    )?;
                 }
                 json!({ "rule": rule, "rows": measured.0, "bytes": measured.1 })
             }
@@ -494,8 +577,13 @@ pub fn prune(db: &Database, params: &Value) -> Result<Value> {
             "metrics-aged" => {
                 let cutoff = now - RETENTION_METRICS_DAYS * DAY_MS;
                 let binds: Binds<'_> = &[&cutoff];
-                let measured =
-                    weigh(db, "staff_metrics", &METRIC_COLUMNS, "created_at < ?1", binds)?;
+                let measured = weigh(
+                    db,
+                    "staff_metrics",
+                    &METRIC_COLUMNS,
+                    "created_at < ?1",
+                    binds,
+                )?;
                 if !dry_run {
                     db.conn()
                         .execute("DELETE FROM staff_metrics WHERE created_at < ?1", binds)?;

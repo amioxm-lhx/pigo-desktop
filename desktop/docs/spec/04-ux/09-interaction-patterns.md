@@ -213,6 +213,15 @@ may be retained while exactly one workspace supplies the visible shell context.
   owns fails with `PRIMARY_ROOT_CONFLICT` naming that project. Detaching a root
   is blocked by **this** project's bound conversations, not by another
   project's.
+- **Delete project** — the same overflow menu ends with a danger action. It
+  opens a confirmation backed by `project.group.deletePreview`, which names the
+  conversation count, scheduled tasks, project memory/instructions, and any
+  shared roots that stay because other projects still use them. The copy states
+  that the project folder and every file in it are never deleted. Confirmation
+  is disabled while `runningSessionIds` or `runningTaskRunIds` is non-empty, and
+  a direct call returns `PROJECT_HAS_RUNNING_SESSIONS`. Confirming removes the
+  app-owned rows only, clears the visible workspace or falls back to another
+  open project, and leaves files in the folders untouched (ADR 0258).
 - **Pin** toggles presentation priority. Pinned projects/conversations appear
   before unpinned rows within the selected secondary order. In the sidebar, a
   pinned project replaces its Folder glyph with a filled accent Star so its

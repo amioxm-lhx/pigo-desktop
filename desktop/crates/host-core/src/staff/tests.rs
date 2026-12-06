@@ -1523,7 +1523,17 @@ fn installing_the_presets_staffs_the_company_once() {
     let first = install_presets(&db, &secrets, &params).unwrap();
     assert_eq!(
         first["installed"],
-        json!(["侦察员", "选题员", "线索主管", "内容主编", "笔杆子", "地推员", "接线员", "跟单员", "售后员"])
+        json!([
+            "侦察员",
+            "选题员",
+            "线索主管",
+            "内容主编",
+            "笔杆子",
+            "地推员",
+            "接线员",
+            "跟单员",
+            "售后员"
+        ])
     );
     let profile_id = first["credentialProfileId"].as_str().unwrap().to_string();
     assert!(!first.to_string().contains("sk-preset-test"));
@@ -1533,8 +1543,14 @@ fn installing_the_presets_staffs_the_company_once() {
     assert_eq!(employees.len(), 9);
     let scout = employees.iter().find(|e| e.name == "侦察员").unwrap();
     assert_eq!(scout.status, "running");
-    assert_eq!(scout.credential_profile_id.as_deref(), Some(profile_id.as_str()));
-    assert!(scout.next_run_at.is_some(), "a running employee is scheduled");
+    assert_eq!(
+        scout.credential_profile_id.as_deref(),
+        Some(profile_id.as_str())
+    );
+    assert!(
+        scout.next_run_at.is_some(),
+        "a running employee is scheduled"
+    );
     let analyst = employees.iter().find(|e| e.name == "选题员").unwrap();
     assert_eq!(analyst.status, "running");
     assert!(analyst.next_run_at.is_some());
@@ -1564,10 +1580,7 @@ fn installing_the_presets_staffs_the_company_once() {
         .unwrap()
         .0;
     let steps = scout_graph.compile().unwrap();
-    let scan = steps
-        .iter()
-        .find(|step| step.kind == "probe")
-        .unwrap();
+    let scan = steps.iter().find(|step| step.kind == "probe").unwrap();
     let sources = scan.config["sources"].as_array().unwrap();
     assert_eq!(sources, &vec![json!("zhihu")]);
     // The sweep is scoped in the graph, not left to the model to widen.
@@ -1579,7 +1592,17 @@ fn installing_the_presets_staffs_the_company_once() {
     assert_eq!(again["installed"], json!([]));
     assert_eq!(
         again["skipped"],
-        json!(["侦察员", "选题员", "线索主管", "内容主编", "笔杆子", "地推员", "接线员", "跟单员", "售后员"])
+        json!([
+            "侦察员",
+            "选题员",
+            "线索主管",
+            "内容主编",
+            "笔杆子",
+            "地推员",
+            "接线员",
+            "跟单员",
+            "售后员"
+        ])
     );
     assert_eq!(list_employees(&db).unwrap().len(), 9);
     assert_eq!(list_workflows(&db).unwrap().len(), 9);
@@ -1598,7 +1621,16 @@ fn a_blueprint_that_was_renamed_does_not_hire_a_second_employee() {
     let result = install_presets(&db, &secrets, &json!({ "apiKey": "sk-preset-test" })).unwrap();
     assert_eq!(
         result["installed"],
-        json!(["选题员", "线索主管", "内容主编", "笔杆子", "地推员", "接线员", "跟单员", "售后员"])
+        json!([
+            "选题员",
+            "线索主管",
+            "内容主编",
+            "笔杆子",
+            "地推员",
+            "接线员",
+            "跟单员",
+            "售后员"
+        ])
     );
     assert_eq!(result["skipped"], json!(["侦察探针"]));
     assert_eq!(list_employees(&db).unwrap().len(), 9);
@@ -1666,7 +1698,9 @@ fn the_seeded_scout_files_what_it_finds_where_the_seeded_analyst_reads_it() {
     assert_eq!(read.scope.as_deref(), Some("shared"));
     assert_eq!(read.kind, write.kind);
     assert!(
-        analyst_steps.iter().position(|step| step.node_id == "recall")
+        analyst_steps
+            .iter()
+            .position(|step| step.node_id == "recall")
             < analyst_steps.iter().position(|step| step.node_id == "mine")
     );
 }
@@ -1761,7 +1795,10 @@ fn a_card_moves_through_the_columns_and_records_when_it_did() {
         .unwrap()
         .unwrap();
     assert_eq!(moved.stage, "contacted");
-    assert!(moved.contacted_at.is_some(), "reaching out stamps the moment");
+    assert!(
+        moved.contacted_at.is_some(),
+        "reaching out stamps the moment"
+    );
 
     // A run files cards but never moves them: the stage is the owner's answer,
     // and a run that could set it would be claiming a decision nobody made.
@@ -1948,7 +1985,9 @@ fn a_board_raises_a_proposal_from_the_rows_and_the_owner_turns_it_into_work() {
     .unwrap()
     .unwrap();
     assert_eq!(decided.status, "accepted");
-    let directive = decided.directive.expect("accepting a proposal creates work");
+    let directive = decided
+        .directive
+        .expect("accepting a proposal creates work");
     assert_eq!(directive.status, "queued");
     assert_eq!(directive.employee_id.as_deref(), Some(employee_id.as_str()));
     assert_eq!(directive.verb, "挑一遍待触达的卡");
@@ -2067,13 +2106,23 @@ fn adopting_a_corrected_blueprint_appends_a_version_and_keeps_the_old_one() {
     let plain = install_presets(&db, &secrets, &json!({ "ids": ["scout"] })).unwrap();
     assert_eq!(plain["updated"], json!([]));
     assert_eq!(plain["skipped"], json!(["侦察员"]));
-    assert_eq!(get_workflow(&db, &workflow_id).unwrap().unwrap().latest_version, 2);
+    assert_eq!(
+        get_workflow(&db, &workflow_id)
+            .unwrap()
+            .unwrap()
+            .latest_version,
+        2
+    );
     let held = list_employees(&db)
         .unwrap()
         .into_iter()
         .find(|employee| employee.id == scout.id)
         .unwrap();
-    assert_eq!(held.workflow_version, Some(2), "the owner still runs their edit");
+    assert_eq!(
+        held.workflow_version,
+        Some(2),
+        "the owner still runs their edit"
+    );
 
     // Asking for it is what moves them onto this build's blueprint.
     let adopted = install_presets(
@@ -2096,14 +2145,20 @@ fn adopting_a_corrected_blueprint_appends_a_version_and_keeps_the_old_one() {
     assert_eq!(moved.workflow_version, Some(3));
     // The blueprint is now what the employee runs, byte for byte.
     let (_, raw) = get_graph(&db, &workflow_id, 3).unwrap().unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(), blueprint_graph("scout"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&raw).unwrap(),
+        blueprint_graph("scout")
+    );
     // And the edit is still there to look at, which is the point of appending
     // rather than editing.
     let (_, previous) = get_graph(&db, &workflow_id, 2).unwrap().unwrap();
     assert!(previous.contains("7d"), "{previous}");
     // The version says who wrote it, and the author is the build.
     let versions = list_versions(&db, &workflow_id).unwrap();
-    let latest = versions.iter().find(|version| version.version == 3).unwrap();
+    let latest = versions
+        .iter()
+        .find(|version| version.version == 3)
+        .unwrap();
     assert_eq!(latest.created_by, "preset");
 }
 #[test]
@@ -2130,7 +2185,11 @@ fn a_draft_a_run_filed_is_what_the_content_board_asks_about() {
         .expect("a draft nobody approved is what the board is waiting on");
     assert!(waiting.title.contains("1 篇稿子"), "{}", waiting.title);
     assert_eq!(waiting.evidence.len(), 1);
-    assert!(waiting.evidence[0].label.contains("v2ex"), "{}", waiting.evidence[0].label);
+    assert!(
+        waiting.evidence[0].label.contains("v2ex"),
+        "{}",
+        waiting.evidence[0].label
+    );
 
     // Once it is approved the board stops asking, and the paper trail starts.
     let stored = list_contents(&db, &json!({})).unwrap();
@@ -2187,7 +2246,10 @@ fn an_accepted_proposal_names_a_worker_who_can_do_the_work() {
         .into_iter()
         .find(|item| item.board == "leads")
         .unwrap();
-    assert!(cold.directive.is_none(), "an open proposal has ordered nothing yet");
+    assert!(
+        cold.directive.is_none(),
+        "an open proposal has ordered nothing yet"
+    );
     let decided = decide_suggestion(
         &db,
         &json!({ "id": cold.id, "decision": "accepted", "note": "先跟这两张" }),
@@ -2250,7 +2312,10 @@ fn an_accepted_proposal_names_a_worker_who_can_do_the_work() {
         let order = moved.directive.unwrap();
         assert_eq!(order.employee_name, "我自己");
         assert!(order.employee_id.is_none());
-        assert!(!order.verb.is_empty(), "the board's verb survives the override");
+        assert!(
+            !order.verb.is_empty(),
+            "the board's verb survives the override"
+        );
     }
 }
 
@@ -2298,8 +2363,14 @@ fn a_manager_judgement_becomes_an_order_the_scheduler_actually_runs() {
     // What the manager may hand out is declared in its own blueprint, not in
     // the code that runs it.
     let scope = dispatch_scope_of(&db, &manager.id).unwrap();
-    assert_eq!(scope["targets"], json!(["笔杆子", "地推员", "接线员", "跟单员"]));
-    assert_eq!(scope["verbs"], json!(["produce", "outreach", "reply", "followup"]));
+    assert_eq!(
+        scope["targets"],
+        json!(["笔杆子", "地推员", "接线员", "跟单员"])
+    );
+    assert_eq!(
+        scope["verbs"],
+        json!(["produce", "outreach", "reply", "followup"])
+    );
     assert_eq!(scope["maxPerDay"], json!(5));
     assert_eq!(scope["spentToday"], json!(0));
 
@@ -2329,7 +2400,10 @@ fn a_manager_judgement_becomes_an_order_the_scheduler_actually_runs() {
     assert_eq!(queued[0].employee_id.as_deref(), Some(writer.id.as_str()));
     assert_eq!(queued[0].verb, "produce");
     assert_eq!(queued[0].board, "leads");
-    assert!(queued[0].deadline_at.is_some(), "an order carries its window");
+    assert!(
+        queued[0].deadline_at.is_some(),
+        "an order carries its window"
+    );
     assert_eq!(
         queued[0].reason_run_id.as_deref(),
         decision.run_id.as_deref()
@@ -2343,14 +2417,20 @@ fn a_manager_judgement_becomes_an_order_the_scheduler_actually_runs() {
         .find(|claim| claim.employee_id == writer.id)
         .expect("the order woke the writer");
     assert_eq!(claim.trigger, "directive");
-    let brief = claim.directive.as_ref().expect("the order rides with the run");
+    let brief = claim
+        .directive
+        .as_ref()
+        .expect("the order rides with the run");
     assert_eq!(brief["verb"], json!("produce"));
     assert_eq!(brief["issuer"], json!("线索主管"));
     assert!(brief["task"].as_str().unwrap().contains("权限边界"));
 
     let running = get_directive(&db, &queued[0].id).unwrap().unwrap();
     assert_eq!(running.status, "running");
-    assert_eq!(running.claimed_run_id.as_deref(), Some(claim.run_id.as_str()));
+    assert_eq!(
+        running.claimed_run_id.as_deref(),
+        Some(claim.run_id.as_str())
+    );
 
     // Finishing the run closes the order in the worker's own words.
     set_run_step(
@@ -2364,7 +2444,11 @@ fn a_manager_judgement_becomes_an_order_the_scheduler_actually_runs() {
     super::schedule::finish_run(&db, &claim.run_id, "succeeded", None).unwrap();
     let closed = get_directive(&db, &queued[0].id).unwrap().unwrap();
     assert_eq!(closed.status, "done");
-    assert!(closed.result_note.contains("V2EX"), "{}", closed.result_note);
+    assert!(
+        closed.result_note.contains("V2EX"),
+        "{}",
+        closed.result_note
+    );
 }
 
 #[test]
@@ -2417,9 +2501,12 @@ fn a_manager_may_only_dispatch_what_its_blueprint_declares() {
     assert!(refused.contains("不是中层"), "{refused}");
 
     // Nor to write a judgement: a decision is a manager's output.
-    let refused = record_decision(&db, &json!({ "employeeId": writer.id, "title": "我觉得该发" }))
-        .unwrap_err()
-        .to_string();
+    let refused = record_decision(
+        &db,
+        &json!({ "employeeId": writer.id, "title": "我觉得该发" }),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(refused.contains("不是中层"), "{refused}");
 
     // A manager's board node is the only place a manager's powers come from, so
@@ -2467,7 +2554,10 @@ fn a_manager_hands_out_five_orders_a_day_and_the_next_one_is_refused() {
         )
         .unwrap();
     }
-    assert_eq!(dispatch_scope_of(&db, &manager.id).unwrap()["spentToday"], json!(5));
+    assert_eq!(
+        dispatch_scope_of(&db, &manager.id).unwrap()["spentToday"],
+        json!(5)
+    );
 
     // The sixth is refused, and the refusal is a sentence the owner can read.
     let refused = assign_directive(
@@ -2528,12 +2618,19 @@ fn an_order_that_missed_its_deadline_is_closed_instead_of_run_late() {
 
     let batch = claim_due(&ctx(&db, &secrets), 8).unwrap();
     assert!(
-        batch.claims.iter().all(|claim| claim.employee_id != writer.id),
+        batch
+            .claims
+            .iter()
+            .all(|claim| claim.employee_id != writer.id),
         "a stale order must not wake anyone"
     );
     let expired = get_directive(&db, &order.id).unwrap().unwrap();
     assert_eq!(expired.status, "failed");
-    assert!(expired.result_note.contains("超过期限"), "{}", expired.result_note);
+    assert!(
+        expired.result_note.contains("超过期限"),
+        "{}",
+        expired.result_note
+    );
     // And the manager is not stuck waiting on it: the window closed, and the
     // console says so instead of showing a queued order nobody will run.
 }
@@ -2549,11 +2646,8 @@ fn migration_from_v20_adds_the_manager_columns_and_keeps_every_row() {
         let profile_id = profile(&db, &secrets, "Company key", "vendor-a", "sk-company");
         let employee_id = employee(&db, "Scout", &profile_id, "gpt-5.6-sol");
         let run = begin_run(&db, &employee_id, Some("manual"), None).unwrap();
-        let suggestion = create_suggestion(
-            &db,
-            &json!({ "board": "leads", "title": "先动这一条" }),
-        )
-        .unwrap();
+        let suggestion =
+            create_suggestion(&db, &json!({ "board": "leads", "title": "先动这一条" })).unwrap();
         let decided = decide_suggestion(
             &db,
             &json!({
@@ -2640,7 +2734,10 @@ fn the_watch_lists_only_published_pieces_that_carry_a_url() {
     // The owner published it by hand and never told the console where.
     set_content_status(&db, &json!({ "id": published.id, "status": "published" })).unwrap();
     let listed = watch_targets(&db, &json!({})).unwrap();
-    assert!(listed.is_empty(), "a published piece with no URL is not watchable");
+    assert!(
+        listed.is_empty(),
+        "a published piece with no URL is not watchable"
+    );
 
     set_content_status(
         &db,
@@ -2655,9 +2752,19 @@ fn the_watch_lists_only_published_pieces_that_carry_a_url() {
     // The fingerprint is the head of the body with its whitespace collapsed:
     // that is what a collector looks for, because the site never told us our
     // own comment id.
-    assert_eq!(fingerprint_of("  你说要在做一个方向的服务、想找几个人深度聊聊。"), "你说要在做一个方向的服务、想找几个人深度");
-    assert_eq!(fingerprint_of("  你说要在做一个方向的服务、想找几个人深度聊聊。").chars().count(), 20);
-    assert!(listed[0].fingerprint.starts_with("你说要在做一个方向的服务"));
+    assert_eq!(
+        fingerprint_of("  你说要在做一个方向的服务、想找几个人深度聊聊。"),
+        "你说要在做一个方向的服务、想找几个人深度"
+    );
+    assert_eq!(
+        fingerprint_of("  你说要在做一个方向的服务、想找几个人深度聊聊。")
+            .chars()
+            .count(),
+        20
+    );
+    assert!(listed[0]
+        .fingerprint
+        .starts_with("你说要在做一个方向的服务"));
     assert!(!unpublished.id.is_empty());
 
     let summary = watch_summary(&db, &json!({})).unwrap();
@@ -2706,7 +2813,10 @@ fn a_stranger_answering_becomes_one_card_however_often_the_watch_runs() {
     assert_eq!(leads[0].site, "zhihu");
     assert!(leads[0].replied_at.is_some());
     let metrics = list_metrics(&db, &json!({ "dimension": "topic" })).unwrap();
-    let trend = metrics.iter().find(|metric| metric.label == "冷启动").unwrap();
+    let trend = metrics
+        .iter()
+        .find(|metric| metric.label == "冷启动")
+        .unwrap();
     assert_eq!(trend.replies, 1);
     assert_eq!(trend.day, today);
 
@@ -2723,9 +2833,17 @@ fn a_stranger_answering_becomes_one_card_however_often_the_watch_runs() {
     .unwrap();
     assert_eq!(second["newReplies"], json!(0));
     assert_eq!(second["leads"].as_array().unwrap().len(), 0);
-    assert_eq!(list_leads(&db, &json!({ "stage": "replied" })).unwrap().len(), 1);
+    assert_eq!(
+        list_leads(&db, &json!({ "stage": "replied" }))
+            .unwrap()
+            .len(),
+        1
+    );
     let metrics = list_metrics(&db, &json!({ "dimension": "topic" })).unwrap();
-    let trend = metrics.iter().find(|metric| metric.label == "冷启动").unwrap();
+    let trend = metrics
+        .iter()
+        .find(|metric| metric.label == "冷启动")
+        .unwrap();
     // The day's row is a movement, not a running total: reading the same count
     // twice must not count the reply twice.
     assert_eq!(trend.replies, 1);
@@ -2747,7 +2865,10 @@ fn a_stranger_answering_becomes_one_card_however_often_the_watch_runs() {
     assert_eq!(third["newReplies"], json!(1));
     assert_eq!(third["leads"].as_array().unwrap().len(), 1);
     let metrics = list_metrics(&db, &json!({ "dimension": "topic" })).unwrap();
-    let trend = metrics.iter().find(|metric| metric.label == "冷启动").unwrap();
+    let trend = metrics
+        .iter()
+        .find(|metric| metric.label == "冷启动")
+        .unwrap();
     assert_eq!(trend.replies, 2);
 }
 
@@ -2776,10 +2897,11 @@ fn a_page_that_did_not_show_our_comment_writes_nothing() {
     // Nothing was written: a zero nobody read would read as "nobody answered".
     let stored = get_content(&db, &content.id).unwrap().unwrap();
     assert_eq!(stored.replies, 0);
-    assert!(list_metrics(&db, &json!({ "dimension": "topic" })).unwrap().is_empty());
+    assert!(list_metrics(&db, &json!({ "dimension": "topic" }))
+        .unwrap()
+        .is_empty());
     assert!(list_leads(&db, &json!({})).unwrap().is_empty());
 }
-
 
 /* --------------------------------------------------------------- the ledger -- */
 
@@ -2820,7 +2942,12 @@ fn retired_draft(
             params![content.id, lead_id, run_id],
         )
         .unwrap();
-    age_row(db, "staff_contents", &content.id, RETENTION_CONTENTS_DAYS + 1);
+    age_row(
+        db,
+        "staff_contents",
+        &content.id,
+        RETENTION_CONTENTS_DAYS + 1,
+    );
     get_content(db, &content.id).unwrap().unwrap()
 }
 
@@ -2908,20 +3035,31 @@ fn the_ledger_reports_what_a_cleanup_would_really_take() {
     assert!(error.contains("INVALID_ARGUMENT"), "{error}");
 
     // ---- measuring changes nothing ------------------------------------------
-    let dry = prune(&db, &json!({ "dryRun": true, "rules": ["leads-dead", "contents-retired"] }))
-        .unwrap();
+    let dry = prune(
+        &db,
+        &json!({ "dryRun": true, "rules": ["leads-dead", "contents-retired"] }),
+    )
+    .unwrap();
     assert_eq!(dry["taken"][0]["rows"], json!(1));
     assert_eq!(dry["taken"][1]["rows"], json!(1));
     // The promise and the measurement are the same number, from the same code.
-    assert_eq!(dry["taken"][0]["bytes"], stage(&stats, "leads")["cleanableBytes"]);
-    assert_eq!(dry["taken"][1]["bytes"], stage(&stats, "contents")["cleanableBytes"]);
+    assert_eq!(
+        dry["taken"][0]["bytes"],
+        stage(&stats, "leads")["cleanableBytes"]
+    );
+    assert_eq!(
+        dry["taken"][1]["bytes"],
+        stage(&stats, "contents")["cleanableBytes"]
+    );
     assert!(get_lead(&db, &dead.id).unwrap().is_some());
     assert!(get_content(&db, &refused.id).unwrap().is_some());
 
     // ---- and confirming takes exactly that ---------------------------------
-    let taken =
-        prune(&db, &json!({ "dryRun": false, "rules": ["leads-dead", "contents-retired"] }))
-            .unwrap();
+    let taken = prune(
+        &db,
+        &json!({ "dryRun": false, "rules": ["leads-dead", "contents-retired"] }),
+    )
+    .unwrap();
     assert_eq!(taken["taken"][0]["rows"], json!(1));
     assert_eq!(taken["taken"][1]["rows"], json!(1));
     assert!(get_lead(&db, &dead.id).unwrap().is_none());
@@ -2946,7 +3084,14 @@ fn the_run_cleanup_takes_the_report_and_leaves_the_steps() {
     let mut ids = Vec::new();
     for index in 0..32 {
         let run = begin_run(&db, &employee_id, Some("manual"), None).unwrap();
-        set_run_step(&db, &run.id, 1, Some("读了三页"), Some("整份回复，就是占地方的那部分")).unwrap();
+        set_run_step(
+            &db,
+            &run.id,
+            1,
+            Some("读了三页"),
+            Some("整份回复，就是占地方的那部分"),
+        )
+        .unwrap();
         finish_run(&db, &run.id, "succeeded", None).unwrap();
         db.conn()
             .execute(
@@ -3005,7 +3150,11 @@ fn an_expired_fact_is_retired_rather_than_deleted() {
     let stats = data_stats(&db, &json!({})).unwrap();
     assert_eq!(stage(&stats, "memory")["cleanable"], json!(1));
 
-    let taken = prune(&db, &json!({ "dryRun": false, "rules": ["memory-expired"] })).unwrap();
+    let taken = prune(
+        &db,
+        &json!({ "dryRun": false, "rules": ["memory-expired"] }),
+    )
+    .unwrap();
     assert_eq!(taken["taken"][0]["rows"], json!(1));
 
     // What it said is still the record of why something was done, so the row
@@ -3078,7 +3227,11 @@ fn the_dispatch_cleanup_takes_a_proposal_and_the_order_it_became() {
     let stats = data_stats(&db, &json!({})).unwrap();
     assert_eq!(stage(&stats, "dispatch")["cleanable"], json!(2));
 
-    let taken = prune(&db, &json!({ "dryRun": false, "rules": ["dispatch-answered"] })).unwrap();
+    let taken = prune(
+        &db,
+        &json!({ "dryRun": false, "rules": ["dispatch-answered"] }),
+    )
+    .unwrap();
     assert_eq!(taken["taken"][0]["rows"], json!(2));
     assert!(get_suggestion(&db, &raised.id).unwrap().is_none());
     assert!(get_directive(&db, &directive.id).unwrap().is_none());
@@ -3087,9 +3240,12 @@ fn the_dispatch_cleanup_takes_a_proposal_and_the_order_it_became() {
 #[test]
 fn an_unknown_cleanup_rule_is_refused() {
     let (_dir, db, _secrets) = setup();
-    let error = prune(&db, &json!({ "dryRun": false, "rules": ["delete-everything"] }))
-        .unwrap_err()
-        .to_string();
+    let error = prune(
+        &db,
+        &json!({ "dryRun": false, "rules": ["delete-everything"] }),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(error.contains("unknown prune rule"), "{error}");
 
     let error = prune(&db, &json!({ "dryRun": true }))

@@ -100,8 +100,16 @@ export function useModelSelection(
     for (const binding of models) {
       const key = binding.id.toLowerCase();
       const existing = byId.get(key);
-      if (existing) byId.set(key, { ...existing, binding });
-      else {
+      if (existing) {
+        byId.set(key, {
+          ...existing,
+          // The configured binding is what the composer and runtime use, so
+          // the discovery pane must not keep showing a stale catalog default.
+          contextWindow: binding.contextWindow,
+          maxTokens: binding.maxTokens,
+          binding,
+        });
+      } else {
         byId.set(key, {
           id: binding.id,
           displayName: binding.id,

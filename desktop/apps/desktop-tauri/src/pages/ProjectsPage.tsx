@@ -34,6 +34,7 @@ import {
 import { ProjectInstructionsDialog } from "../components/ProjectInstructionsDialog";
 import { ProjectMemoryDialog } from "../components/ProjectMemoryDialog";
 import { ProjectEditDialog } from "../components/ProjectEditDialog";
+import { ProjectDeleteDialog } from "../components/ProjectDeleteDialog";
 import { SessionRenameDialog } from "../components/SessionRenameDialog";
 import { AnchoredMenu } from "../components/settings/AnchoredMenu";
 
@@ -164,6 +165,10 @@ export function ProjectsPage() {
     path: string;
     groupId?: string;
     legacy?: boolean;
+  } | null>(null);
+  const [deleteProjectFor, setDeleteProjectFor] = useState<{
+    name: string;
+    groupId: string;
   } | null>(null);
 
   useEffect(() => {
@@ -817,6 +822,24 @@ export function ProjectsPage() {
                                   {t("project.close")}
                                 </button>
                               ) : null}
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="danger"
+                                data-action="delete-project"
+                                onClick={() => {
+                                  setMenuFor(null);
+                                  setDeleteProjectFor({
+                                    name: project.name,
+                                    groupId: project.groupId,
+                                  });
+                                }}
+                              >
+                                <IconX size={14} />
+                                {t("project.deleteProject", {
+                                  defaultValue: "Delete project",
+                                })}
+                              </button>
                         </AnchoredMenu>
                       </div>
                     </div>
@@ -979,6 +1002,23 @@ export function ProjectsPage() {
               ),
             );
             void refreshProjectGroupRoots();
+          }}
+          onError={(error) =>
+            showToast(error instanceof Error ? error.message : String(error), {
+              variant: "error",
+            })
+          }
+        />
+      ) : null}
+      {deleteProjectFor ? (
+        <ProjectDeleteDialog
+          project={deleteProjectFor}
+          onClose={() => setDeleteProjectFor(null)}
+          onDeleted={() => {
+            setDurableProjects((current) =>
+              current.filter((group) => group.id !== deleteProjectFor.groupId),
+            );
+            setRecents(loadRecentProjects());
           }}
           onError={(error) =>
             showToast(error instanceof Error ? error.message : String(error), {

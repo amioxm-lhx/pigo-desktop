@@ -132,8 +132,9 @@ test("the store keeps the retained panes in step with the live projection", () =
   assert.match(store, /useAppStore\.subscribe\(\(state, previous\) => \{/);
   assert.match(store, /recordPaneTranscript\(current, id, current\.messages\)/);
   // Deleting a session must release its pane, or the surface keeps a pane for a
-  // session that no longer exists.
-  assert.match(store, /\.\.\.releaseSessionPane\(state, id\)/);
+  // session that no longer exists. Both single delete and project delete go
+  // through the `forgetSessions` helper.
+  assert.match(store, /panes = releaseSessionPane\(panes, id\)/);
   assert.match(store, /retainedSessionIds: \[\],/);
   assert.match(store, /retainedTranscripts: \{\},/);
 });

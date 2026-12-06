@@ -60,10 +60,8 @@ pub fn export_body(session: &Value) -> Result<(String, usize), String> {
     optional_field(&mut header, "model", str_field(session, "modelId"));
     optional_field(&mut header, "provider", str_field(session, "providerId"));
 
-    let mut lines = vec![
-        serde_json::to_string(&Value::Object(header))
-            .map_err(|e| format!("encode session header: {e}"))?,
-    ];
+    let mut lines = vec![serde_json::to_string(&Value::Object(header))
+        .map_err(|e| format!("encode session header: {e}"))?];
     let mut parent: Option<String> = None;
     let mut count = 0usize;
 
@@ -87,7 +85,10 @@ pub fn export_body(session: &Value) -> Result<(String, usize), String> {
             entry.insert("parentId".to_string(), json!(previous));
         }
         entry.insert("timestamp".to_string(), json!(timestamp));
-        entry.insert("message".to_string(), json!({ "role": role, "content": content }));
+        entry.insert(
+            "message".to_string(),
+            json!({ "role": role, "content": content }),
+        );
         lines.push(
             serde_json::to_string(&Value::Object(entry))
                 .map_err(|e| format!("encode session entry: {e}"))?,
@@ -205,7 +206,10 @@ mod tests {
     fn suggested_name_is_safe_and_short() {
         assert_eq!(suggested_file_name(&detail()), "Fix_Export_ bug_.jsonl");
         assert_eq!(suggested_file_name(&json!({"id":"abc"})), "abc.jsonl");
-        assert_eq!(suggested_file_name(&json!({"title":"..."})), "session.jsonl");
+        assert_eq!(
+            suggested_file_name(&json!({"title":"..."})),
+            "session.jsonl"
+        );
         assert_eq!(suggested_file_name(&json!({})), "session.jsonl");
     }
 }

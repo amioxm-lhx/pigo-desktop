@@ -1441,6 +1441,27 @@ export const fr = {
     pin: "Épingler le projet",
     unpin: "Désépingler le projet",
     remove: "Supprimer des projets",
+    deleteProject: "Supprimer le projet",
+    deleteTitle: "Supprimer le projet",
+    deleteDescription:
+      "Cela retire le projet, ses conversations, ses tâches planifiées et sa mémoire de l'application. Le dossier et tous ses fichiers restent intacts.",
+    deleteSummary_one: "{{count}} conversation sera supprimée",
+    deleteSummary_other: "{{count}} conversations seront supprimées",
+    deleteTasks_one: "{{count}} tâche planifiée sera supprimée",
+    deleteTasks_other: "{{count}} tâches planifiées seront supprimées",
+    deleteMemoryIncluded:
+      "La mémoire et les instructions du projet seront supprimées.",
+    deleteSharedRoots:
+      "Ces dossiers sont aussi utilisés par d'autres projets, ils sont donc conservés : {{paths}}",
+    deleteRunningBlocked:
+      "Arrêtez le travail en cours dans ce projet avant de le supprimer.",
+    deleteFilesSafe:
+      "Aucun fichier du dossier du projet ne sera supprimé.",
+    deleteConfirm: "Supprimer le projet",
+    deleteBusy: "Suppression…",
+    deleteLoading: "Chargement…",
+    deleteFailed: "Impossible de charger ce projet.",
+    deleteCancelled: "Annuler",
     searchPlaceholder: "Rechercher des projets",
     clearSearch: "Effacer la recherche",
     resultCount_one: "{{count}} de {{total}} projet",

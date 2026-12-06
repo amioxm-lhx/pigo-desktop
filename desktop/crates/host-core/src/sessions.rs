@@ -955,10 +955,30 @@ fn insert_recovered_session_row(
     Ok(())
 }
 
+/// kv namespace holding "this session was deliberately deleted" tombstones.
+///
+/// A project delete removes the rows before the transcript files, so a crash
+/// between the two steps would let the boot sweep resurrect every session from
+/// its live transcript (D318). The tombstone is written in the same transaction
+/// as the row delete and is cleared only after the files are gone.
+pub(crate) const SESSION_PURGE_NAMESPACE: &str = "sessionPurge";
+
+pub(crate) fn session_is_purged(db: &Database, session_id: &str) -> Result<bool> {
+    let purged: bool = db.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM kv WHERE ns = ?1 AND key = ?2)",
+        params![SESSION_PURGE_NAMESPACE, session_id],
+        |row| row.get(0),
+    )?;
+    Ok(purged)
+}
+
 /// Restore a missing sessions row (and its search index) from an orphaned
 /// JSONL transcript. Returns true when a row was inserted (D318).
 pub fn restore_orphaned_session(db: &Database, session_id: &str) -> Result<bool> {
     if session_created_at(db, session_id).is_ok() {
+        return Ok(false);
+    }
+    if session_is_purged(db, session_id)? {
         return Ok(false);
     }
     let path = transcripts::transcript_path(db.data_dir(), session_id)?;
@@ -1009,6 +1029,19 @@ pub fn restore_orphaned_session(db: &Database, session_id: &str) -> Result<bool>
 pub fn recover_orphaned_sessions(db: &Database) -> Result<usize> {
     let mut restored = 0;
     for session_id in transcripts::list_transcript_sessions(db.data_dir())? {
+        // A tombstoned session must never come back. Its transcript is a
+        // leftover from a delete whose file cleanup failed, so retry that
+        // cleanup and only drop the tombstone once the main file is gone.
+        if session_is_purged(db, &session_id)? {
+            transcripts::remove_session_files(db.data_dir(), &session_id);
+            let transcript_gone = transcripts::transcript_path(db.data_dir(), &session_id)
+                .map(|path| !path.exists())
+                .unwrap_or(false);
+            if transcript_gone {
+                db.kv_delete(SESSION_PURGE_NAMESPACE, &session_id)?;
+            }
+            continue;
+        }
         match restore_orphaned_session(db, &session_id) {
             Ok(true) => restored += 1,
             Ok(false) => {}
@@ -1024,6 +1057,11 @@ fn ensure_session_for_append(db: &Database, session_id: &str) -> Result<String> 
     match session_created_at(db, session_id) {
         Ok(created) => Ok(created),
         Err(error) if error.to_string().starts_with("session not found") => {
+            // Never recreate a session the user deleted: a shell outbox can
+            // replay an append after the project (and its sessions) are gone.
+            if session_is_purged(db, session_id)? {
+                return Err(anyhow!("session purged: {session_id}"));
+            }
             if restore_orphaned_session(db, session_id)? {
                 return session_created_at(db, session_id);
             }
@@ -1247,11 +1285,8 @@ pub fn bind_session_group(
             "SESSION_GROUP_ALREADY_BOUND: session already belongs to another project group"
         ));
     }
-    let resolved = validate_session_group_binding(
-        db,
-        group_id,
-        current.summary.project_path.as_deref(),
-    )?;
+    let resolved =
+        validate_session_group_binding(db, group_id, current.summary.project_path.as_deref())?;
     db.conn()
         .prepare_cached("UPDATE sessions SET group_id = ?1 WHERE id = ?2 AND group_id IS NULL")?
         .execute(params![resolved, session_id])?;
@@ -1588,7 +1623,14 @@ pub fn fork_session_through(
                         permission_mode, NULL, 0, ?3, ?4, ?4, ?5, ?6, group_id
                  FROM sessions WHERE id = ?5",
             )?
-            .execute(params![id, title, records.len() as i64, now, source_id, cut_at])?;
+            .execute(params![
+                id,
+                title,
+                records.len() as i64,
+                now,
+                source_id,
+                cut_at
+            ])?;
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
@@ -4845,10 +4887,7 @@ mod tests {
             .iter()
             .find(|session| session.id == fork.summary.id)
             .unwrap();
-        assert_eq!(
-            row.parent_session_id.as_deref(),
-            Some(source.id.as_str())
-        );
+        assert_eq!(row.parent_session_id.as_deref(), Some(source.id.as_str()));
         assert_eq!(row.forked_from_message_id.as_deref(), Some("m2"));
 
         // A whole-session fork has no cut point but still records its parent.
@@ -4901,9 +4940,7 @@ mod tests {
             .map(|session| (session.id.clone(), session))
             .collect::<std::collections::HashMap<_, _>>();
         assert_eq!(
-            by_id[&grandchild.summary.id]
-                .parent_session_id
-                .as_deref(),
+            by_id[&grandchild.summary.id].parent_session_id.as_deref(),
             Some(child.summary.id.as_str())
         );
         assert_eq!(

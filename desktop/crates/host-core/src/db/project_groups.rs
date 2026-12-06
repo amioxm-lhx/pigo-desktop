@@ -8,9 +8,9 @@ use super::repositories::{
     render_project_memory_entries, MAX_PROJECT_MEMORY_BYTES,
 };
 
-const GROUP_NAMESPACE: &str = "projectGroups";
-const GROUP_MEMORY_NAMESPACE: &str = "projectGroupMemory";
-const GROUP_INSTRUCTIONS_NAMESPACE: &str = "projectGroupInstructions";
+pub(crate) const GROUP_NAMESPACE: &str = "projectGroups";
+pub(crate) const GROUP_MEMORY_NAMESPACE: &str = "projectGroupMemory";
+pub(crate) const GROUP_INSTRUCTIONS_NAMESPACE: &str = "projectGroupInstructions";
 pub const MAX_PROJECT_GROUP_NAME_CHARS: usize = 80;
 pub const MAX_PROJECT_GROUP_INSTRUCTIONS_BYTES: usize = 32 * 1024;
 

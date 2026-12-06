@@ -27,6 +27,16 @@ export type LatestTurnContextInspector = {
 };
 
 /**
+ * Fallback identity for turns whose transcript row predates per-message
+ * provider/model attribution. The active session still knows which binding it
+ * is using, so the ring must not fall back to the generic 128k default.
+ */
+export type ContextModelFallback = {
+  providerId?: string;
+  modelId?: string;
+};
+
+/**
  * The composer inspector always mirrors the newest assistant turn that
  * reported usage, so a later streaming turn without totals does not steal
  * the previous ring's tools or throughput.
@@ -36,6 +46,7 @@ export function latestTurnContextInspector(
   providerModels: Record<string, ModelInfo[]>,
   providers: ProviderPublic[],
   compactions: readonly ContextCompactionMark[] = [],
+  fallback?: ContextModelFallback,
 ): LatestTurnContextInspector | undefined {
   // Delegate rows carry their own usage; remaining capacity is a parent-session
   // number, so those snapshots must not steal the composer ring.
@@ -60,8 +71,8 @@ export function latestTurnContextInspector(
     turnUsage:
       (latestTurn ? assistantTurnUsage(latestTurn) : undefined) ?? latestUsage,
     contextWindow: resolveContextWindow(
-      latestUsageMessage?.providerId,
-      latestUsageMessage?.modelId,
+      latestUsageMessage?.providerId ?? fallback?.providerId,
+      latestUsageMessage?.modelId ?? fallback?.modelId,
       providerModels,
       providers,
     ),

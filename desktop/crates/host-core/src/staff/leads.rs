@@ -212,9 +212,10 @@ pub fn upsert_lead(db: &Database, input: &Value) -> Result<Lead> {
     let stage = match &existing {
         Some(lead) if from_run => lead.stage.clone(),
         _ => match input.get("stage") {
-            None | Some(Value::Null) => {
-                existing.as_ref().map(|l| l.stage.clone()).unwrap_or_else(|| "new".to_string())
-            }
+            None | Some(Value::Null) => existing
+                .as_ref()
+                .map(|l| l.stage.clone())
+                .unwrap_or_else(|| "new".to_string()),
             Some(_) => stage_of(input)?,
         },
     };
@@ -307,9 +308,21 @@ pub fn move_lead(db: &Database, input: &Value) -> Result<Option<Lead>> {
             stage,
             note,
             owner_id,
-            if stage == "contacted" { Some(now) } else { ms_of(&current.contacted_at) },
-            if stage == "replied" { Some(now) } else { ms_of(&current.replied_at) },
-            if stage == "won" { Some(now) } else { ms_of(&current.won_at) },
+            if stage == "contacted" {
+                Some(now)
+            } else {
+                ms_of(&current.contacted_at)
+            },
+            if stage == "replied" {
+                Some(now)
+            } else {
+                ms_of(&current.replied_at)
+            },
+            if stage == "won" {
+                Some(now)
+            } else {
+                ms_of(&current.won_at)
+            },
             now,
         ],
     )?;

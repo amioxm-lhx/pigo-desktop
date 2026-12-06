@@ -139,6 +139,94 @@ pub(crate) fn generic_model_config(model_id: &str, base_url: &str) -> Value {
     })
 }
 
+fn ensure_limit_object(model_config: &mut Value) {
+    if !model_config.get("limit").is_some_and(Value::is_object) {
+        model_config["limit"] = json!({});
+    }
+}
+
+fn set_context_window(model_config: &mut Value, value: u64) {
+    model_config["contextWindow"] = json!(value);
+    ensure_limit_object(model_config);
+    model_config["limit"]["context"] = json!(value);
+    model_config["limit"]["input"] = json!(value);
+}
+
+fn set_max_tokens(model_config: &mut Value, value: u64) {
+    model_config["maxTokens"] = json!(value);
+    ensure_limit_object(model_config);
+    model_config["limit"]["output"] = json!(value);
+}
+
+fn model_ids_match(candidate: &str, requested: &str) -> bool {
+    let left = candidate.trim().to_ascii_lowercase();
+    let right = requested.trim().to_ascii_lowercase();
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    left == right
+        || left.ends_with(&format!("/{right}"))
+        || right.ends_with(&format!("/{left}"))
+        || left.starts_with(&format!("{right}@"))
+        || right.starts_with(&format!("{left}@"))
+}
+
+/// Apply the user's saved limits to a catalog/generic model config.
+///
+/// The per-model binding is the most specific choice and therefore wins over a
+/// provider-wide override; both win over published or generic limits. This is
+/// the same order the renderer uses, so the composer's context ring and the
+/// runtime's compaction threshold cannot disagree.
+pub(crate) fn apply_model_limit_overrides(
+    provider: &Value,
+    model_id: &str,
+    model_config: &mut Value,
+) {
+    if let Some(value) = provider
+        .get("contextWindow")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0)
+    {
+        set_context_window(model_config, value);
+    }
+    if let Some(value) = provider
+        .get("maxOutputTokens")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0)
+    {
+        set_max_tokens(model_config, value);
+    }
+    let binding = provider
+        .get("models")
+        .and_then(Value::as_array)
+        .and_then(|models| {
+            models.iter().find(|binding| {
+                binding
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(|id| model_ids_match(id, model_id))
+                    .unwrap_or(false)
+            })
+        });
+    let Some(binding) = binding else {
+        return;
+    };
+    if let Some(value) = binding
+        .get("contextWindow")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0)
+    {
+        set_context_window(model_config, value);
+    }
+    if let Some(value) = binding
+        .get("maxTokens")
+        .and_then(Value::as_u64)
+        .filter(|value| *value > 0)
+    {
+        set_max_tokens(model_config, value);
+    }
+}
+
 fn string_array(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(|v| v.as_array())
@@ -429,16 +517,8 @@ pub async fn resolve_launch(
         .find_model(vendor_key, &base_url, &model_id)
         .map(|model| model.to_model_config(&base_url))
         .unwrap_or_else(|| generic_model_config(&model_id, &base_url));
-    // Provider overrides win over published limits.
-    if let Some(value) = provider.get("contextWindow").and_then(|v| v.as_u64()) {
-        model_config["contextWindow"] = json!(value);
-        model_config["limit"]["context"] = json!(value);
-        model_config["limit"]["input"] = json!(value);
-    }
-    if let Some(value) = provider.get("maxOutputTokens").and_then(|v| v.as_u64()) {
-        model_config["maxTokens"] = json!(value);
-        model_config["limit"]["output"] = json!(value);
-    }
+    // Provider-wide overrides first, then the exact model binding.
+    apply_model_limit_overrides(provider, &model_id, &mut model_config);
 
     let supports_reasoning = provider
         .get("supportsReasoning")
@@ -519,7 +599,10 @@ pub async fn resolve_launch(
     let scratch_dir = state.scratch_dir().join(&session_id);
     let provider_headers = opencode_session_headers(
         &api_style,
-        provider.get("vendorKey").and_then(Value::as_str).unwrap_or(""),
+        provider
+            .get("vendorKey")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
         &base_url,
         vendor_headers.as_ref(),
         &session_id,
@@ -613,13 +696,9 @@ pub async fn resolve_launch(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            if let Some(headers) = opencode_session_headers(
-                &style,
-                &vendor,
-                &base,
-                config.get("headers"),
-                &session_id,
-            ) {
+            if let Some(headers) =
+                opencode_session_headers(&style, &vendor, &base, config.get("headers"), &session_id)
+            {
                 config["headers"] = headers;
             }
         }
@@ -717,8 +796,8 @@ pub async fn app_version(state: &AppState) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{
-        effective_api_style, effective_supports_vision, opencode_session_headers,
-        with_engine_identity,
+        apply_model_limit_overrides, effective_api_style, effective_supports_vision,
+        generic_model_config, opencode_session_headers, with_engine_identity,
     };
     use serde_json::json;
     use std::path::Path;
@@ -736,7 +815,10 @@ mod tests {
                 opencode_session_headers(style, vendor, base, None, " session-1 ").unwrap();
             assert_eq!(headers["x-opencode-session"], "session-1");
             assert_eq!(headers["x-opencode-client"], "pi-desktop");
-            assert_eq!(headers["User-Agent"], concat!("pi-desktop/", env!("CARGO_PKG_VERSION")));
+            assert_eq!(
+                headers["User-Agent"],
+                concat!("pi-desktop/", env!("CARGO_PKG_VERSION"))
+            );
         }
     }
 
@@ -744,7 +826,13 @@ mod tests {
     fn other_providers_and_sessions_without_an_id_are_left_alone() {
         let existing = json!({ "X-Test": "1" });
         assert_eq!(
-            opencode_session_headers("openai", "", "https://api.example.com", Some(&existing), "s"),
+            opencode_session_headers(
+                "openai",
+                "",
+                "https://api.example.com",
+                Some(&existing),
+                "s"
+            ),
             Some(existing.clone())
         );
         assert_eq!(
@@ -757,14 +845,8 @@ mod tests {
     #[test]
     fn caller_header_values_win_unless_empty() {
         let headers = json!({ "X-Opencode-Session": "caller", "x-opencode-client": "" });
-        let merged = opencode_session_headers(
-            "opencode_go",
-            "",
-            "",
-            Some(&headers),
-            "session-2",
-        )
-        .unwrap();
+        let merged =
+            opencode_session_headers("opencode_go", "", "", Some(&headers), "session-2").unwrap();
         assert_eq!(merged["X-Opencode-Session"], "caller");
         assert_eq!(merged["x-opencode-client"], "pi-desktop");
         // No second, differently-cased copy of the caller's session header.
@@ -821,5 +903,40 @@ mod tests {
         // The health facts survive; nothing the sidecar reported is dropped.
         assert_eq!(composed["version"], "0.1.0");
         assert_eq!(composed["ok"], true);
+    }
+
+    #[test]
+    fn per_model_limits_win_over_provider_and_catalog_defaults() {
+        let provider = json!({
+            "contextWindow": 256_000,
+            "maxOutputTokens": 32_000,
+            "models": [{
+                "id": "deepseek-flash",
+                "contextWindow": 1_000_000,
+                "maxTokens": 384_000
+            }]
+        });
+        let mut config = generic_model_config("deepseek-flash", "https://api.example.com");
+        apply_model_limit_overrides(&provider, "deepseek-flash", &mut config);
+
+        assert_eq!(config["contextWindow"], json!(1_000_000));
+        assert_eq!(config["limit"]["context"], json!(1_000_000));
+        assert_eq!(config["limit"]["input"], json!(1_000_000));
+        assert_eq!(config["maxTokens"], json!(384_000));
+        assert_eq!(config["limit"]["output"], json!(384_000));
+    }
+
+    #[test]
+    fn provider_limits_apply_when_the_binding_has_no_override() {
+        let provider = json!({
+            "contextWindow": 256_000,
+            "maxOutputTokens": 32_000,
+            "models": [{ "id": "vendor/deepseek-flash" }]
+        });
+        let mut config = generic_model_config("deepseek-flash", "https://api.example.com");
+        apply_model_limit_overrides(&provider, "DeepSeek-Flash", &mut config);
+
+        assert_eq!(config["contextWindow"], json!(256_000));
+        assert_eq!(config["maxTokens"], json!(32_000));
     }
 }

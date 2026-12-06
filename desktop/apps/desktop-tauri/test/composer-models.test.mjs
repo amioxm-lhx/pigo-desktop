@@ -72,6 +72,19 @@ test("legacy providers fall back to their default model binding", () => {
   assert.equal(models[0].displayName, "Legacy model");
 });
 
+test("composer rows show the configured limits instead of stale discovery values", () => {
+  const models = composerModelsForProvider(
+    {
+      id: "deepseek",
+      models: [{ ...binding("deepseek-flash"), contextWindow: 1_000_000, maxTokens: 384_000 }],
+    },
+    [{ ...model("deepseek-flash"), contextWindow: 128_000, maxTokens: 8_192 }],
+  );
+
+  assert.equal(models[0].contextWindow, 1_000_000);
+  assert.equal(models[0].maxTokens, 384_000);
+});
+
 test("a configured alias renames the composer row without changing its id", () => {
   const models = composerModelsForProvider(
     {

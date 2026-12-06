@@ -498,7 +498,8 @@ impl RemoteChannel {
         }
         if self.running.lock().unwrap().is_some() {
             return Err(
-                "CHANNEL_RUNNING: 通道正在运行。先停止通道再扫码——重新登录会让正在用的 token 失效".into(),
+                "CHANNEL_RUNNING: 通道正在运行。先停止通道再扫码——重新登录会让正在用的 token 失效"
+                    .into(),
             );
         }
         let settings = self.load_settings();
@@ -582,7 +583,9 @@ impl RemoteChannel {
         };
         use std::io::Write;
         writeln!(stdin, "{trimmed}").map_err(|e| format!("INTERNAL: write code: {e}"))?;
-        stdin.flush().map_err(|e| format!("INTERNAL: flush code: {e}"))?;
+        stdin
+            .flush()
+            .map_err(|e| format!("INTERNAL: flush code: {e}"))?;
         drop(slot);
         // The prompt is answered; if the code was wrong the child prints it again
         // and the flag comes back on its own.
@@ -872,7 +875,11 @@ fn render_config(settings: &ChannelSettings) -> String {
             ));
             out.push_str(&format!(
                 "allow_groups = {}\n",
-                if settings.allow_groups { "true" } else { "false" }
+                if settings.allow_groups {
+                    "true"
+                } else {
+                    "false"
+                }
             ));
         }
     }
@@ -1022,7 +1029,10 @@ mod tests {
         settings.allowed_users = normalize_users(&settings.allowed_users);
         let toml = render_config(&settings);
         assert!(toml.contains("app_secret = \"sec\\\"ret\""), "{toml}");
-        assert!(toml.contains("allowed_users = [\"ou_1\", \"ou_2\"]"), "{toml}");
+        assert!(
+            toml.contains("allowed_users = [\"ou_1\", \"ou_2\"]"),
+            "{toml}"
+        );
         assert!(toml.contains("session_host = \"desktop\""), "{toml}");
         assert!(toml.contains("[im.feishu]"), "{toml}");
     }
@@ -1063,7 +1073,10 @@ mod tests {
 
     #[test]
     fn qr_url_only_comes_from_the_expected_host() {
-        assert_eq!(extract_qr_url("若二维码不方便扫描，用手机微信打开这个链接："), None);
+        assert_eq!(
+            extract_qr_url("若二维码不方便扫描，用手机微信打开这个链接："),
+            None
+        );
         assert_eq!(
             extract_qr_url("https://liteapp.weixin.qq.com/q/abc?qrcode=d1&bot_type=3"),
             Some("https://liteapp.weixin.qq.com/q/abc?qrcode=d1&bot_type=3".to_string())

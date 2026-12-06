@@ -99,7 +99,10 @@ pub fn start(app: AppHandle, state: Arc<AppState>) -> Result<ControlHandle, Stri
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("nonblocking: {e}"))?;
-    let port = listener.local_addr().map_err(|e| format!("addr: {e}"))?.port();
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("addr: {e}"))?
+        .port();
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
 
     let descriptor = state.data_dir.join(DESCRIPTOR);
@@ -154,8 +157,11 @@ fn write_descriptor(path: &PathBuf, port: u16, token: &str) -> Result<(), String
         "pid": std::process::id(),
         "version": crate::state::APP_VERSION,
     });
-    std::fs::write(path, serde_json::to_vec_pretty(&body).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("write {}: {e}", path.display()))?;
+    std::fs::write(
+        path,
+        serde_json::to_vec_pretty(&body).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("write {}: {e}", path.display()))?;
     // Owner-only on unix. Windows inherits the profile directory's ACL, which
     // is already the user's own.
     #[cfg(unix)]
@@ -181,7 +187,11 @@ fn serve_one(
     let (method, path, headers, body) = read_request(&mut stream)?;
 
     if method != "POST" && !(method == "GET" && path == "/health") {
-        return respond(&mut stream, 405, &json!({"ok": false, "error": {"code": "METHOD", "message": "POST /invoke"}}));
+        return respond(
+            &mut stream,
+            405,
+            &json!({"ok": false, "error": {"code": "METHOD", "message": "POST /invoke"}}),
+        );
     }
     if !authorized(&headers, token) {
         return respond(
@@ -191,10 +201,18 @@ fn serve_one(
         );
     }
     if path == "/health" {
-        return respond(&mut stream, 200, &json!({"ok": true, "data": {"version": crate::state::APP_VERSION}}));
+        return respond(
+            &mut stream,
+            200,
+            &json!({"ok": true, "data": {"version": crate::state::APP_VERSION}}),
+        );
     }
     if path != "/invoke" {
-        return respond(&mut stream, 404, &json!({"ok": false, "error": {"code": "NOT_FOUND", "message": "POST /invoke"}}));
+        return respond(
+            &mut stream,
+            404,
+            &json!({"ok": false, "error": {"code": "NOT_FOUND", "message": "POST /invoke"}}),
+        );
     }
 
     let request: Value = match serde_json::from_slice(&body) {
@@ -313,7 +331,10 @@ fn authorized(headers: &Headers, token: &str) -> bool {
     let Some((_, value)) = headers.iter().find(|(name, _)| name == "authorization") else {
         return false;
     };
-    let Some(presented) = value.strip_prefix("Bearer ").or_else(|| value.strip_prefix("bearer ")) else {
+    let Some(presented) = value
+        .strip_prefix("Bearer ")
+        .or_else(|| value.strip_prefix("bearer "))
+    else {
         return false;
     };
     constant_time_eq(presented.as_bytes(), token.as_bytes())
@@ -359,10 +380,7 @@ mod tests {
 
     #[test]
     fn only_the_reviewed_catalog_is_reachable() {
-        assert_eq!(
-            channel_for("agent/prompt"),
-            Some("pi-desktop/agent/prompt")
-        );
+        assert_eq!(channel_for("agent/prompt"), Some("pi-desktop/agent/prompt"));
         // The permission queue is readable and answerable, never grantable:
         // these two only carry host-issued request ids and decisions.
         assert_eq!(
@@ -381,7 +399,10 @@ mod tests {
             "providers/create",
             "app/quit",
         ] {
-            assert!(channel_for(blocked).is_none(), "{blocked} must not be exposed");
+            assert!(
+                channel_for(blocked).is_none(),
+                "{blocked} must not be exposed"
+            );
         }
     }
 
@@ -398,7 +419,10 @@ mod tests {
 
     #[test]
     fn header_terminator_is_found() {
-        assert_eq!(find_blank_line(b"GET / HTTP/1.1\r\nHost: x\r\n\r\nbody"), Some(28));
+        assert_eq!(
+            find_blank_line(b"GET / HTTP/1.1\r\nHost: x\r\n\r\nbody"),
+            Some(28)
+        );
         assert_eq!(find_blank_line(b"GET / HTTP/1.1\r\n"), None);
     }
 }

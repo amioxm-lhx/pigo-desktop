@@ -32,10 +32,13 @@ pub(crate) use migrations::{
 pub(crate) use model::PlanWorkRow;
 pub use model::{Database, ProjectMemoryEntryRecord, ProjectMemoryRecord, ProjectRecord};
 pub use project_groups::{ProjectGroupContextRecord, ProjectGroupRecord, ProjectGroupRoot};
+pub(crate) use project_groups::{
+    GROUP_INSTRUCTIONS_NAMESPACE, GROUP_MEMORY_NAMESPACE, GROUP_NAMESPACE,
+};
 pub(crate) use repositories::{
     canonical_project_path, normalize_project_path, project_display_name,
     strip_obsolete_plan_approval_permission_mode, upsert_project_row, MAX_PROJECT_MEMORY_BYTES,
-    OBSOLETE_PLAN_APPROVAL_PERMISSION_MODE,
+    OBSOLETE_PLAN_APPROVAL_PERMISSION_MODE, PROJECT_MEMORY_NAMESPACE,
 };
 pub(crate) use schema::{PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST};
 

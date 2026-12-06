@@ -223,9 +223,9 @@ fn memory_scope_of(node: &Node) -> Result<Option<String>> {
 fn require_probe_sources(node: &Node) -> Result<()> {
     let mut named = text_of(&node.config, "channel").is_some();
     if let Some(raw) = node.config.get("sources") {
-        let list = raw.as_array().ok_or_else(|| {
-            anyhow!("INVALID_ARGUMENT: node {} has a non-list sources", node.id)
-        })?;
+        let list = raw
+            .as_array()
+            .ok_or_else(|| anyhow!("INVALID_ARGUMENT: node {} has a non-list sources", node.id))?;
         if list.is_empty() {
             bail!("INVALID_ARGUMENT: node {} names no probe source", node.id);
         }
@@ -751,7 +751,14 @@ pub fn adopt_graph(
         "UPDATE workflows SET latest_version = ?2, updated_at = ?3 WHERE id = ?1",
         params![id, next_version, now_ms()],
     )?;
-    insert_version(db, id, next_version, &graph, &graph_value.to_string(), created_by)?;
+    insert_version(
+        db,
+        id,
+        next_version,
+        &graph,
+        &graph_value.to_string(),
+        created_by,
+    )?;
     tx.commit().context("commit workflow adopt")?;
     get_workflow(db, id)
 }

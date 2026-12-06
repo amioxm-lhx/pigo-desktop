@@ -11,6 +11,7 @@ mod permissions;
 mod plans;
 mod plugin_sessions;
 mod plugins;
+mod project_delete;
 mod providers;
 mod review;
 mod rpc;
