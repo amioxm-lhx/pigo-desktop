@@ -64,6 +64,22 @@ export function latestTurnContextInspector(
     .reverse()
     .find((message) => message.usage);
 
+  // Older transcripts record the provider's wire family (`openai`) instead of
+  // the desktop provider row id. That id cannot resolve a model binding, so it
+  // would silently fall back to the generic 128k window. Prefer the session's
+  // known provider/model whenever the message attribution is not a real row.
+  const messageProviderId = latestUsageMessage?.providerId;
+  const messageModelId = latestUsageMessage?.modelId;
+  const knownProviderId =
+    messageProviderId && providers.some((provider) => provider.id === messageProviderId)
+      ? messageProviderId
+      : undefined;
+  const providerId = knownProviderId ?? fallback?.providerId ?? messageProviderId;
+  const modelId =
+    knownProviderId === undefined && fallback?.modelId
+      ? fallback.modelId
+      : (messageModelId ?? fallback?.modelId);
+
   return {
     // Occupancy and provider cache/input/output use this last request.
     // turnUsage remains the visual-turn sum for completed-turn speed.
@@ -71,8 +87,8 @@ export function latestTurnContextInspector(
     turnUsage:
       (latestTurn ? assistantTurnUsage(latestTurn) : undefined) ?? latestUsage,
     contextWindow: resolveContextWindow(
-      latestUsageMessage?.providerId ?? fallback?.providerId,
-      latestUsageMessage?.modelId ?? fallback?.modelId,
+      providerId,
+      modelId,
       providerModels,
       providers,
     ),
