@@ -2249,7 +2249,7 @@ async fn agent_complete(
         .get("vendorKey")
         .and_then(Value::as_str)
         .unwrap_or("custom");
-    let model_config = state
+    let mut model_config = state
         .catalog
         .find_model(vendor_key, base_url, model_id)
         .map(|model| model.to_model_config(base_url))
@@ -2259,6 +2259,7 @@ async fn agent_complete(
                 "baseUrl": base_url,
             })
         });
+    crate::launch::apply_model_limit_overrides(&provider, model_id, &mut model_config);
     let supports_vision =
         crate::launch::effective_supports_vision(&provider, model_id, &model_config);
     let mut prompt = json!({

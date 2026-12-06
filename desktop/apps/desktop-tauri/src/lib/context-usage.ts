@@ -1,5 +1,4 @@
 import {
-  effectiveContextWindow,
   modelIdsMatch,
   type ContextUsageDisplay,
   type MessageUsage,
@@ -81,15 +80,17 @@ export function resolveContextWindow(
           .flat()
           .find((model) => modelIdsMatch(model.modelId, modelId))
     : undefined;
-  const catalogWindow = modelContextWindow(catalogModel);
-  const configuredWindow = effectiveContextWindow(
-    catalogWindow,
-    bindingContextWindow(provider, modelId),
-  );
+  // The saved model binding is the user's explicit choice and is also what
+  // launch hands to the runtime. Returning anything else here would make the
+  // ring disagree with the actual compaction threshold.
+  const configuredWindow = bindingContextWindow(provider, modelId);
   if (configuredWindow) return configuredWindow;
 
-  const providerWindow = providerContextWindow(provider);
-  return providerWindow ?? DEFAULT_CONTEXT_WINDOW;
+  return (
+    modelContextWindow(catalogModel) ??
+    providerContextWindow(provider) ??
+    DEFAULT_CONTEXT_WINDOW
+  );
 }
 
 export type ContextUsage = {

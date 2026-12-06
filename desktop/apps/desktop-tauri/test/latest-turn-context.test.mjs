@@ -84,6 +84,36 @@ test("latest turn inspector keeps the newest usage-bearing turn", () => {
   assert.equal(inspector?.tools.length, 0);
 });
 
+test("latest turn inspector falls back to the active session model", () => {
+  const inspector = latestTurnContextInspector(
+    [
+      message("u1", "user", "hi"),
+      message("a1", "assistant", "hello", {
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      }),
+    ],
+    {},
+    [
+      {
+        id: "deepseek",
+        models: [
+          {
+            id: "deepseek-flash",
+            contextWindow: 1_000_000,
+            maxTokens: 384_000,
+            thinkingLevels: [],
+            defaultThinkingLevel: null,
+          },
+        ],
+      },
+    ],
+    [],
+    { providerId: "deepseek", modelId: "deepseek-flash" },
+  );
+
+  assert.equal(inspector?.contextWindow, 1_000_000);
+});
+
 test("latest turn inspector ignores later subagent usage", () => {
   const inspector = latestTurnContextInspector(
     [

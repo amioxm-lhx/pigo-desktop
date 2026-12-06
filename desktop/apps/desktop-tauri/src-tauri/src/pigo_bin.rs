@@ -302,15 +302,7 @@ async fn resolve_provider_config(
         .find_model(&vendor_key, &base_url, &mid)
         .map(|model| model.to_model_config(&base_url))
         .unwrap_or_else(|| crate::launch::generic_model_config(&mid, &base_url));
-    if let Some(value) = provider.get("contextWindow").and_then(Value::as_u64) {
-        model_config["contextWindow"] = json!(value);
-        model_config["limit"]["context"] = json!(value);
-        model_config["limit"]["input"] = json!(value);
-    }
-    if let Some(value) = provider.get("maxOutputTokens").and_then(Value::as_u64) {
-        model_config["maxTokens"] = json!(value);
-        model_config["limit"]["output"] = json!(value);
-    }
+    crate::launch::apply_model_limit_overrides(provider, &mid, &mut model_config);
     let supports_vision = crate::launch::effective_supports_vision(provider, &mid, &model_config);
     let supports_reasoning = provider
         .get("supportsReasoning")
