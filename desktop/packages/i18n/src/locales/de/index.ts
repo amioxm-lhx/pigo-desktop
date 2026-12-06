@@ -1419,7 +1419,7 @@ export const de = {
     createComputer: "Dieser Computer",
     createPrimary: "Primär",
     sharedWith: "Auch in {{names}}",
-    primaryConflict: "Dieser Ordner ist das primäre Wurzelverzeichnis von {{name}}",
+    primaryConflict: "Dieser Ordner ist das Hauptverzeichnis von {{name}}",
     createRemoveFolder: "Ordner entfernen",
     createAddFolder: "Ordner hinzufügen",
     createCancel: "Abbrechen",
