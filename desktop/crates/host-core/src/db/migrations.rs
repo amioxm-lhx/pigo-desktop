@@ -873,9 +873,8 @@ pub(crate) fn migrate_session_group_binding(conn: &Connection, path: &Path) -> R
 ///   database cannot silently acquire a wrong binding.
 pub(crate) fn backfill_session_group_binding(conn: &Connection) -> Result<usize> {
     let groups: Vec<crate::db::ProjectGroupRecord> = {
-        let mut stmt = conn.prepare(
-            "SELECT value_json FROM kv WHERE ns = 'projectGroups' ORDER BY key",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT value_json FROM kv WHERE ns = 'projectGroups' ORDER BY key")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut parsed = Vec::new();
         for row in rows {

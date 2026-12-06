@@ -208,8 +208,8 @@ fn items_of(input: &Value) -> Result<Vec<Value>> {
 /// worse than a number that is missing -- it reads as "nobody answered".
 pub fn ingest_watch(db: &Database, input: &Value) -> Result<Value> {
     let content_id = required_str(input, "contentId")?;
-    let content = get_content(db, &content_id)?
-        .ok_or_else(|| anyhow!("NOT_FOUND: content {content_id}"))?;
+    let content =
+        get_content(db, &content_id)?.ok_or_else(|| anyhow!("NOT_FOUND: content {content_id}"))?;
     let found = input.get("found").and_then(Value::as_bool).unwrap_or(false);
     if !found {
         return Ok(json!({
@@ -245,13 +245,7 @@ pub fn ingest_watch(db: &Database, input: &Value) -> Result<Value> {
     let views_delta = (views - content.views).max(0);
     let topic = content.topic.trim().to_string();
     if !topic.is_empty() {
-        accumulate_metric(
-            db,
-            &local_day(now),
-            &topic,
-            views_delta,
-            replies_delta,
-        )?;
+        accumulate_metric(db, &local_day(now), &topic, views_delta, replies_delta)?;
     }
 
     let site = if content.channel.trim().is_empty() {

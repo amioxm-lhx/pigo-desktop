@@ -524,7 +524,12 @@ impl Connection {
         let stdin = Arc::new(Mutex::new(stdin));
         let pending: Arc<StdioPending> = Arc::default();
         let cancelled: Arc<std::sync::Mutex<std::collections::HashSet<u64>>> = Arc::default();
-        spawn_stdio_reader(BufReader::new(stdout), stdin.clone(), pending.clone(), cancelled.clone());
+        spawn_stdio_reader(
+            BufReader::new(stdout),
+            stdin.clone(),
+            pending.clone(),
+            cancelled.clone(),
+        );
         Ok(Self::Stdio(StdioConnection {
             _child: child,
             stdin,
@@ -1045,7 +1050,10 @@ fn resolve_windows_command(command: &str) -> (String, Vec<String>) {
         .to_ascii_lowercase();
     if !ext.is_empty() {
         if ext == "cmd" || ext == "bat" {
-            return ("cmd".to_string(), vec!["/c".to_string(), command.to_string()]);
+            return (
+                "cmd".to_string(),
+                vec!["/c".to_string(), command.to_string()],
+            );
         }
         return (command.to_string(), Vec::new());
     }
@@ -1118,7 +1126,9 @@ async fn list_tools_paginated(
             Some(cursor) => json!({ "cursor": cursor }),
             None => json!({}),
         };
-        let result = client.request("tools/list", params, CONNECT_TIMEOUT).await?;
+        let result = client
+            .request("tools/list", params, CONNECT_TIMEOUT)
+            .await?;
         if let Some(page) = result.get("tools").and_then(Value::as_array).cloned() {
             tools.extend(page);
         }
@@ -1330,7 +1340,10 @@ mod tests {
         // An id of null is not a real id (some servers emit id: null for
         // notifications), so it must classify as a notification.
         let null_id = json!({ "jsonrpc": "2.0", "id": null, "method": "notifications/progress" });
-        assert!(matches!(classify_message(&null_id), MessageKind::Notification(_)));
+        assert!(matches!(
+            classify_message(&null_id),
+            MessageKind::Notification(_)
+        ));
     }
 
     #[test]
@@ -1344,7 +1357,10 @@ mod tests {
 
     #[test]
     fn next_cursor_reads_and_filters_empty_strings() {
-        assert_eq!(next_cursor(&json!({ "nextCursor": "page-2" })), Some("page-2".into()));
+        assert_eq!(
+            next_cursor(&json!({ "nextCursor": "page-2" })),
+            Some("page-2".into())
+        );
         assert_eq!(next_cursor(&json!({ "nextCursor": "" })), None);
         assert_eq!(next_cursor(&json!({})), None);
         // A numeric nextCursor is not a cursor (the protocol uses strings).
@@ -1360,7 +1376,10 @@ mod tests {
         assert_eq!(prefix, vec!["/c".to_string(), "npx.cmd".to_string()]);
         let (program, prefix) = resolve_windows_command("C:/tools/server.bat");
         assert_eq!(program, "cmd");
-        assert_eq!(prefix, vec!["/c".to_string(), "C:/tools/server.bat".to_string()]);
+        assert_eq!(
+            prefix,
+            vec!["/c".to_string(), "C:/tools/server.bat".to_string()]
+        );
     }
 
     #[test]

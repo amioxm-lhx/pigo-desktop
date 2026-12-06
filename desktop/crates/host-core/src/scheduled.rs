@@ -223,7 +223,15 @@ pub fn create_task(db: &Database, params_json: &Value) -> Result<ScheduledTask> 
                  created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?7)",
         )?
-        .execute(params![id, title, prompt, cadence, config_json, project_id, now])?;
+        .execute(params![
+            id,
+            title,
+            prompt,
+            cadence,
+            config_json,
+            project_id,
+            now
+        ])?;
     Ok(get_task(db, &id)?.expect("task just inserted"))
 }
 

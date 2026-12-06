@@ -106,7 +106,9 @@ fn schema_version(conn: &Connection) -> i64 {
 }
 
 fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
-    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})")).unwrap();
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .unwrap();
     let mut rows = stmt.query([]).unwrap();
     while let Some(row) = rows.next().unwrap() {
         let name: String = row.get(1).unwrap();
@@ -138,7 +140,11 @@ fn v21_database_upgrades_to_v22_with_fork_lineage() {
     let db = Database::open(&path).unwrap();
     assert_eq!(schema_version(db.conn()), SCHEMA_VERSION);
     assert!(column_exists(db.conn(), "sessions", "parent_session_id"));
-    assert!(column_exists(db.conn(), "sessions", "forked_from_message_id"));
+    assert!(column_exists(
+        db.conn(),
+        "sessions",
+        "forked_from_message_id"
+    ));
 
     // Re-opening a v22 database must not try the step again.
     drop(db);
@@ -1352,7 +1358,10 @@ fn removing_a_shared_root_ignores_another_projects_chats() {
         .unwrap();
     assert_eq!(updated.roots.len(), 1);
     let canonical_b = crate::db::canonical_project_path(&b_path).unwrap();
-    assert!(updated.detached_paths.iter().any(|path| path == &canonical_b));
+    assert!(updated
+        .detached_paths
+        .iter()
+        .any(|path| path == &canonical_b));
     let remaining_b = db
         .list_project_groups()
         .unwrap()
@@ -1510,7 +1519,10 @@ fn primary_root_stays_unique() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("PRIMARY_ROOT_CONFLICT"), "got: {error}");
-    assert!(error.contains("One"), "conflict should name the owner: {error}");
+    assert!(
+        error.contains("One"),
+        "conflict should name the owner: {error}"
+    );
 
     // Sharing the same folder as a *secondary* root stays allowed.
     let second = db
@@ -1581,7 +1593,9 @@ fn v22_database_gains_group_binding_and_backfills_by_primary() {
             ],
         )
         .unwrap();
-    let primary_id = db.ensure_project(&primary.to_string_lossy(), false).unwrap();
+    let primary_id = db
+        .ensure_project(&primary.to_string_lossy(), false)
+        .unwrap();
     let secondary_id = db
         .ensure_project(&secondary.to_string_lossy(), false)
         .unwrap();
@@ -1625,7 +1639,10 @@ fn v22_database_gains_group_binding_and_backfills_by_primary() {
             .unwrap()
     };
     // A session created on the group's primary lands on that group.
-    assert_eq!(group_of("bound-on-primary").as_deref(), Some(group.id.as_str()));
+    assert_eq!(
+        group_of("bound-on-primary").as_deref(),
+        Some(group.id.as_str())
+    );
     // A session that only sits on a secondary root still resolves to the one
     // group claiming it.
     assert_eq!(
@@ -1657,9 +1674,7 @@ fn group_binding_backfill_leaves_ambiguous_rows_unbound() {
         &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
     )
     .unwrap();
-    let shared_id = db
-        .ensure_project(&shared.to_string_lossy(), false)
-        .unwrap();
+    let shared_id = db.ensure_project(&shared.to_string_lossy(), false).unwrap();
     db.conn()
         .execute(
             "INSERT INTO sessions (id, project_id, created_at, updated_at)
@@ -1668,12 +1683,16 @@ fn group_binding_backfill_leaves_ambiguous_rows_unbound() {
         )
         .unwrap();
 
-    assert_eq!(db.conn().query_row(
-        "SELECT COUNT(*) FROM sessions WHERE id = 'ambiguous' AND group_id IS NULL",
-        [],
-        |row| row.get::<_, i64>(0)
-    )
-    .unwrap(), 1);
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT COUNT(*) FROM sessions WHERE id = 'ambiguous' AND group_id IS NULL",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        1
+    );
 }
 
 #[test]
@@ -1742,7 +1761,10 @@ fn an_ungrouped_session_is_adopted_on_the_boot_after_its_path_becomes_a_primary(
     drop(db);
 
     let reopened = Database::open(&db_path).unwrap();
-    assert_eq!(group_id_of(&reopened, "orphan").as_deref(), Some(group.id.as_str()));
+    assert_eq!(
+        group_id_of(&reopened, "orphan").as_deref(),
+        Some(group.id.as_str())
+    );
 }
 
 fn group_id_of(db: &Database, session_id: &str) -> Option<String> {
@@ -1901,8 +1923,10 @@ fn session_context_ignores_list_order_once_bound() {
             &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
         )
         .unwrap();
-    db.set_project_group_instructions(&one.id, "ONE-RULES").unwrap();
-    db.set_project_group_instructions(&two.id, "TWO-RULES").unwrap();
+    db.set_project_group_instructions(&one.id, "ONE-RULES")
+        .unwrap();
+    db.set_project_group_instructions(&two.id, "TWO-RULES")
+        .unwrap();
 
     let shared_path = shared.to_string_lossy().to_string();
 
@@ -1963,8 +1987,10 @@ fn unbound_session_context_falls_back_to_the_primary_group() {
             &[b.to_string_lossy().into(), shared.to_string_lossy().into()],
         )
         .unwrap();
-    db.set_project_group_instructions(&one.id, "ONE-RULES").unwrap();
-    db.set_project_group_instructions(&two.id, "TWO-RULES").unwrap();
+    db.set_project_group_instructions(&one.id, "ONE-RULES")
+        .unwrap();
+    db.set_project_group_instructions(&two.id, "TWO-RULES")
+        .unwrap();
 
     // `a` is `One`'s primary, so an unbound session resolves deterministically to
     // `One` -- not to whichever group happens to sort first.

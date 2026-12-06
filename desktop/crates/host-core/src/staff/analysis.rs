@@ -376,7 +376,9 @@ fn leading_topic(db: &Database) -> Result<Option<Suggestion>> {
         employee_id: None,
         run_id: None,
         step: None,
-        label: format!("「{top}」{TOPIC_WINDOW_DAYS} 天 · {top_views} 次浏览 · {top_replies} 次回应"),
+        label: format!(
+            "「{top}」{TOPIC_WINDOW_DAYS} 天 · {top_views} 次浏览 · {top_replies} 次回应"
+        ),
         quote: runner_up.map(|(other, views, replies, _, _, _)| {
             format!("第二名「{other}」{views} 次浏览 · {replies} 次回应")
         }),
@@ -489,7 +491,10 @@ fn stale_playbook(db: &Database) -> Result<Option<Suggestion>> {
             employee_id,
             run_id,
             step: None,
-            label: format!("{} · 已 {days} 天", if key.is_empty() { "话术" } else { &key }),
+            label: format!(
+                "{} · 已 {days} 天",
+                if key.is_empty() { "话术" } else { &key }
+            ),
             quote: Some(content.chars().take(240).collect()),
         });
     }

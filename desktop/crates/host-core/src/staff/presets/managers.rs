@@ -14,7 +14,6 @@
  * console readable -- what the owner sees above the cards is the thinking, and
  * the cards below are what the thinking caused.
  */
-
 use super::super::*;
 use super::{local_offset_minutes, Preset};
 use serde_json::json;

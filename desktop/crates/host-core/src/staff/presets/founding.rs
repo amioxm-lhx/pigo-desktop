@@ -5,7 +5,6 @@
  * and turns it into the next thing to say. Everything else in the roster
  * consumes what this pair produces, which is why they ship first.
  */
-
 use super::super::*;
 use super::{local_offset_minutes, Preset};
 use serde_json::json;
@@ -181,7 +180,6 @@ fn analyst_graph() -> Value {
         ],
     })
 }
-
 
 /// The founding pair, in the order the console offers them.
 pub(super) fn blueprints() -> Vec<Preset> {

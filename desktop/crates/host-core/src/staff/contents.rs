@@ -13,8 +13,14 @@ use serde_json::json;
 /// and the poster publishes it on its own round -- so a piece can be decided
 /// without anyone waiting on the owner to paste an address, and it is still not
 /// counted as said until the poster has said it.
-pub const CONTENT_STATUSES: [&str; 6] =
-    ["draft", "review", "approved", "queued", "published", "retired"];
+pub const CONTENT_STATUSES: [&str; 6] = [
+    "draft",
+    "review",
+    "approved",
+    "queued",
+    "published",
+    "retired",
+];
 
 /// The statuses a card can be moved between by hand, in board order.
 pub const CONTENT_OPEN_STATUSES: [&str; 3] = ["draft", "review", "approved"];
@@ -205,8 +211,16 @@ pub fn upsert_content(db: &Database, input: &Value) -> Result<Content> {
             Some(_) => optional_str(input, key),
         }
     };
-    let views = count_of(input, "views", existing.as_ref().map(|c| c.views).unwrap_or(0))?;
-    let replies = count_of(input, "replies", existing.as_ref().map(|c| c.replies).unwrap_or(0))?;
+    let views = count_of(
+        input,
+        "views",
+        existing.as_ref().map(|c| c.views).unwrap_or(0),
+    )?;
+    let replies = count_of(
+        input,
+        "replies",
+        existing.as_ref().map(|c| c.replies).unwrap_or(0),
+    )?;
 
     db.conn().execute(
         "INSERT INTO staff_contents
@@ -220,19 +234,49 @@ pub fn upsert_content(db: &Database, input: &Value) -> Result<Content> {
         params![
             content_id,
             bound(title),
-            text("channel", existing.as_ref().map(|c| c.channel.clone()).unwrap_or_default()),
-            text("topic", existing.as_ref().map(|c| c.topic.clone()).unwrap_or_default()),
-            bound(text("body", existing.as_ref().map(|c| c.body.clone()).unwrap_or_default())),
-            text("variant", existing.as_ref().map(|c| c.variant.clone()).unwrap_or_default()),
+            text(
+                "channel",
+                existing
+                    .as_ref()
+                    .map(|c| c.channel.clone())
+                    .unwrap_or_default()
+            ),
+            text(
+                "topic",
+                existing
+                    .as_ref()
+                    .map(|c| c.topic.clone())
+                    .unwrap_or_default()
+            ),
+            bound(text(
+                "body",
+                existing
+                    .as_ref()
+                    .map(|c| c.body.clone())
+                    .unwrap_or_default()
+            )),
+            text(
+                "variant",
+                existing
+                    .as_ref()
+                    .map(|c| c.variant.clone())
+                    .unwrap_or_default()
+            ),
             status,
             carried("leadId", existing.as_ref().and_then(|c| c.lead_id.clone())),
-            carried("employeeId", existing.as_ref().and_then(|c| c.employee_id.clone())),
+            carried(
+                "employeeId",
+                existing.as_ref().and_then(|c| c.employee_id.clone())
+            ),
             carried("runId", existing.as_ref().and_then(|c| c.run_id.clone())),
             ms_of(&existing.as_ref().and_then(|c| c.approved_at.clone())),
             ms_of(&existing.as_ref().and_then(|c| c.published_at.clone())),
             text(
                 "publishedUrl",
-                existing.as_ref().map(|c| c.published_url.clone()).unwrap_or_default()
+                existing
+                    .as_ref()
+                    .map(|c| c.published_url.clone())
+                    .unwrap_or_default()
             ),
             views,
             replies,
@@ -270,7 +314,9 @@ pub fn set_content_status(db: &Database, input: &Value) -> Result<Option<Content
     } else {
         ms_of(&current.published_at)
     };
-    let body = optional_str(input, "body").map(bound).unwrap_or(current.body);
+    let body = optional_str(input, "body")
+        .map(bound)
+        .unwrap_or(current.body);
     let published_url = optional_str(input, "publishedUrl").unwrap_or(current.published_url);
     let channel = optional_str(input, "channel").unwrap_or(current.channel);
     db.conn().execute(

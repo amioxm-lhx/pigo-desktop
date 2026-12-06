@@ -362,7 +362,10 @@ async fn dispatch(
         }
         "browser.screenshot" => {
             require(manifest, "browser.cdp")?;
-            let full_page = payload.get("fullPage").and_then(Value::as_bool).unwrap_or(false);
+            let full_page = payload
+                .get("fullPage")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             state
                 .browser
                 .screenshot(full_page)

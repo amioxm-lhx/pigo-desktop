@@ -599,7 +599,10 @@ pub async fn resolve_launch(
     let scratch_dir = state.scratch_dir().join(&session_id);
     let provider_headers = opencode_session_headers(
         &api_style,
-        provider.get("vendorKey").and_then(Value::as_str).unwrap_or(""),
+        provider
+            .get("vendorKey")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
         &base_url,
         vendor_headers.as_ref(),
         &session_id,
@@ -693,13 +696,9 @@ pub async fn resolve_launch(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            if let Some(headers) = opencode_session_headers(
-                &style,
-                &vendor,
-                &base,
-                config.get("headers"),
-                &session_id,
-            ) {
+            if let Some(headers) =
+                opencode_session_headers(&style, &vendor, &base, config.get("headers"), &session_id)
+            {
                 config["headers"] = headers;
             }
         }
@@ -816,7 +815,10 @@ mod tests {
                 opencode_session_headers(style, vendor, base, None, " session-1 ").unwrap();
             assert_eq!(headers["x-opencode-session"], "session-1");
             assert_eq!(headers["x-opencode-client"], "pi-desktop");
-            assert_eq!(headers["User-Agent"], concat!("pi-desktop/", env!("CARGO_PKG_VERSION")));
+            assert_eq!(
+                headers["User-Agent"],
+                concat!("pi-desktop/", env!("CARGO_PKG_VERSION"))
+            );
         }
     }
 
@@ -824,7 +826,13 @@ mod tests {
     fn other_providers_and_sessions_without_an_id_are_left_alone() {
         let existing = json!({ "X-Test": "1" });
         assert_eq!(
-            opencode_session_headers("openai", "", "https://api.example.com", Some(&existing), "s"),
+            opencode_session_headers(
+                "openai",
+                "",
+                "https://api.example.com",
+                Some(&existing),
+                "s"
+            ),
             Some(existing.clone())
         );
         assert_eq!(
@@ -837,14 +845,8 @@ mod tests {
     #[test]
     fn caller_header_values_win_unless_empty() {
         let headers = json!({ "X-Opencode-Session": "caller", "x-opencode-client": "" });
-        let merged = opencode_session_headers(
-            "opencode_go",
-            "",
-            "",
-            Some(&headers),
-            "session-2",
-        )
-        .unwrap();
+        let merged =
+            opencode_session_headers("opencode_go", "", "", Some(&headers), "session-2").unwrap();
         assert_eq!(merged["X-Opencode-Session"], "caller");
         assert_eq!(merged["x-opencode-client"], "pi-desktop");
         // No second, differently-cased copy of the caller's session header.

@@ -61,10 +61,9 @@ pub(crate) fn handle(ctx: &StaffContext<'_>, method: &str, params: &Value) -> Re
         "staff.lead.save" => Ok(json!({ "lead": upsert_lead(db, params)? })),
         "staff.lead.move" => {
             let lead_id = required_str(params, "id")?;
-            let lead = move_lead(db, params)?
-                .ok_or_else(|| not_found("lead", &lead_id))?;
+            let lead = move_lead(db, params)?.ok_or_else(|| not_found("lead", &lead_id))?;
             Ok(json!({ "lead": lead }))
-        },
+        }
         "staff.contents.list" => Ok(json!({
             "contents": list_contents(db, params)?,
             "counts": content_status_counts(db)?,
@@ -72,10 +71,10 @@ pub(crate) fn handle(ctx: &StaffContext<'_>, method: &str, params: &Value) -> Re
         "staff.content.save" => Ok(json!({ "content": upsert_content(db, params)? })),
         "staff.content.status" => {
             let content_id = required_str(params, "id")?;
-            let content = set_content_status(db, params)?
-                .ok_or_else(|| not_found("content", &content_id))?;
+            let content =
+                set_content_status(db, params)?.ok_or_else(|| not_found("content", &content_id))?;
             Ok(json!({ "content": content }))
-        },
+        }
         // The return leg: which published pieces to look at, and what the page
         // said when somebody looked. Ingestion is a collector's call, never a
         // model's -- a reply count is a fact about the world, not a judgement.
@@ -95,7 +94,7 @@ pub(crate) fn handle(ctx: &StaffContext<'_>, method: &str, params: &Value) -> Re
             let suggestion = decide_suggestion(db, params)?
                 .ok_or_else(|| not_found("suggestion", &suggestion_id))?;
             Ok(json!({ "suggestion": suggestion }))
-        },
+        }
         "staff.directives.list" => Ok(json!({ "directives": list_directives(db, params)? })),
         // A manager's own output. The console draws these above the cards they
         // caused, which is the difference between "a board that filled up" and
@@ -110,7 +109,7 @@ pub(crate) fn handle(ctx: &StaffContext<'_>, method: &str, params: &Value) -> Re
         "staff.dispatch.scope" => {
             let employee_id = required_str(params, "employeeId")?;
             dispatch_scope_of(db, &employee_id)
-        },
+        }
         // What a board node reads. Deterministic: the numbers a manager decides
         // from are the rows the owner is looking at.
         "staff.board.read" => board_brief(db, params),
@@ -119,7 +118,7 @@ pub(crate) fn handle(ctx: &StaffContext<'_>, method: &str, params: &Value) -> Re
             let directive = update_directive(db, params)?
                 .ok_or_else(|| not_found("directive", &directive_id))?;
             Ok(json!({ "directive": directive }))
-        },
+        }
 
         // ---- the data ledger ----------------------------------------------
         // One call for both, so a rule's "would take" and its "did take" can
