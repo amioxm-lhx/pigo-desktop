@@ -66,7 +66,6 @@ type Session struct {
 	cancel            context.CancelFunc
 	stopFlag          bool
 	disposed          bool
-	agentEnded        bool
 	assistantIDs      []string
 	toolErrors        map[string]bool
 	pendingTools      int
@@ -304,7 +303,6 @@ func (s *Session) Prompt(turnID, userMessageID, content string) error {
 	s.running = true
 	s.currentTurn = turnID
 	s.stopFlag = false
-	s.agentEnded = false
 	s.assistantIDs = nil
 	s.pendingTools = 0
 	s.toolErrors = map[string]bool{}
@@ -368,12 +366,31 @@ func (s *Session) consume(turnID string, ctx context.Context, stream *pigoruntim
 	}
 	s.stopFlag = false
 	s.pendingTools = 0
-	s.mu.Unlock()
-
 	// agent_end is the last event a consumer sees, so the session must already
-	// read idle when it arrives.
-	if !s.ended() {
-		mapper.emitAgentEnd()
+	// read idle when it arrives. Publishing it with the state lock still held is
+	// what makes "idle when observed" and "no next turn started yet" the same
+	// instant: a prompt that arrives right after agent_end can only take the lock
+	// once this emit has finished, so it always starts a clean next turn instead
+	// of hitting the AGENT_BUSY window the previous ordering opened.
+	s.emitAgentEndLocked(turnID)
+	s.mu.Unlock()
+}
+
+// emitAgentEndLocked publishes one turn's terminal event. The caller holds s.mu.
+func (s *Session) emitAgentEndLocked(turnID string) {
+	if s.emitter == nil {
+		return
+	}
+	ids := make([]string, len(s.assistantIDs))
+	copy(ids, s.assistantIDs)
+	envelope := protocol.EventEnvelope{
+		SessionID: s.sessionID,
+		TurnID:    turnID,
+		TS:        time.Now().UnixMilli(),
+		Event:     protocol.AgentEndEvent{Type: protocol.TypeAgentEnd, MessageIDs: ids},
+	}
+	if err := s.emitter.Emit(envelope); err != nil {
+		logf(s.logger, "emit agent event: %v", err)
 	}
 }
 
@@ -568,7 +585,6 @@ func (s *Session) ExecuteApprovedPlan(execution protocol.PlanExecution, turnID s
 	s.running = true
 	s.currentTurn = turnID
 	s.stopFlag = false
-	s.agentEnded = false
 	s.assistantIDs = nil
 	s.pendingTools = 0
 	s.toolErrors = map[string]bool{}
@@ -743,12 +759,6 @@ func (s *Session) removePendingTool() {
 	s.mu.Unlock()
 }
 
-func (s *Session) markAgentEnded() {
-	s.mu.Lock()
-	s.agentEnded = true
-	s.mu.Unlock()
-}
-
 // emitEvent publishes one event on the session's turn. It is the non-mapper
 // path used by sidecar-local interactions (steering rows and asktool cards).
 func (s *Session) emitEvent(turnID string, event any) {
@@ -808,24 +818,10 @@ func (s *Session) afterToolCall(_ context.Context, call agentcore.AgentToolCall,
 	return &agentcore.AfterToolCallResult{IsError: &failed}
 }
 
-func (s *Session) ended() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.agentEnded
-}
-
 func (s *Session) recordAssistantID(id string) {
 	s.mu.Lock()
 	s.assistantIDs = append(s.assistantIDs, id)
 	s.mu.Unlock()
-}
-
-func (s *Session) assistantMessageIDs() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]string, len(s.assistantIDs))
-	copy(out, s.assistantIDs)
-	return out
 }
 
 // userContent builds the content list a user turn carries. Only inlined images

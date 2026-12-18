@@ -87,6 +87,10 @@ func TestExecuteApprovedPlanStartsInternalTurn(t *testing.T) {
 		select {
 		case envelope := <-emitter.ch:
 			if _, ok := envelope.Event.(protocol.AgentEndEvent); ok {
+				// Contract: agent_end is the last event a consumer sees, so the
+				// session must already read idle when it arrives. The ordering is
+				// enforced by consume(), which resets the turn state and publishes
+				// the terminal event under the same lock.
 				if session.Running() {
 					t.Fatal("session still running after agent_end")
 				}
@@ -94,6 +98,61 @@ func TestExecuteApprovedPlanStartsInternalTurn(t *testing.T) {
 			}
 		case <-timeout:
 			t.Fatal("timed out waiting for agent_end")
+		}
+	}
+}
+
+// TestAgentEndAllowsImmediateNextTurn pins the other half of the same ordering
+// contract: because agent_end is published after the state reset, a consumer may
+// start the next turn the moment it sees it. The previous ordering emitted
+// agent_end while the session still read busy, which surfaced as an intermittent
+// AGENT_BUSY for the next prompt.
+func TestAgentEndAllowsImmediateNextTurn(t *testing.T) {
+	params := historyTestParams("u1", "one")
+	params.SessionID = "session-next-turn"
+	emitter := &captureEmitter{ch: make(chan protocol.EventEnvelope, 64)}
+	session, err := NewSession(
+		context.Background(),
+		&fakeHost{},
+		emitter,
+		log.New(io.Discard, "", 0),
+		params,
+		textStream{}.Stream,
+		provider.Model{Provider: "desktop", ID: "test-model"},
+	)
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+
+	if err := session.Prompt("turn-1", "m-1", "one"); err != nil {
+		t.Fatalf("Prompt(turn-1): %v", err)
+	}
+	waitAgentEnd(t, emitter, "turn-1")
+	if session.Running() {
+		t.Fatal("session still running after agent_end")
+	}
+
+	if err := session.Prompt("turn-2", "m-2", "two"); err != nil {
+		t.Fatalf("Prompt(turn-2) right after agent_end: %v", err)
+	}
+	waitAgentEnd(t, emitter, "turn-2")
+}
+
+func waitAgentEnd(t *testing.T, emitter *captureEmitter, turnID string) {
+	t.Helper()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case envelope := <-emitter.ch:
+			if _, ok := envelope.Event.(protocol.AgentEndEvent); !ok {
+				continue
+			}
+			if envelope.TurnID != turnID {
+				t.Fatalf("agent_end for turn %q, want %q", envelope.TurnID, turnID)
+			}
+			return
+		case <-timeout:
+			t.Fatalf("timed out waiting for agent_end of %s", turnID)
 		}
 	}
 }

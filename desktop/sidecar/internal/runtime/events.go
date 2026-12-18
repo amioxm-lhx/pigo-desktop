@@ -53,11 +53,15 @@ func (m *eventMapper) handle(event agentcore.AgentEvent) {
 		// stream's send and the context cancellation are both ready; close the
 		// open streaming row before closing the run so the renderer never sees
 		// agent_end ahead of the row it terminates.
+		//
+		// agent_end itself is published by consume() after the turn state has
+		// been reset (session.consume), not here: a consumer that receives it
+		// must already observe an idle session, and emitting from this branch
+		// left a window where Running() was still true.
 		if m.messageOpen {
 			m.finishAborted()
 		}
 		m.session.clearActivitySilently()
-		m.emitAgentEnd()
 	case agentcore.CompactionStartEvent:
 		m.session.setActivity("compacting", ev.Reason)
 		m.emit(protocol.CompactionStartEvent{Type: protocol.TypeCompactionStart, Reason: ev.Reason})
@@ -337,15 +341,6 @@ func (m *eventMapper) onCompaction(event agentcore.CompactionEvent) {
 		ErrorMessage:       event.ErrorMessage,
 	})
 	m.session.setActivity("waiting-model", "")
-}
-
-func (m *eventMapper) emitAgentEnd() {
-	ids := m.session.assistantMessageIDs()
-	if ids == nil {
-		ids = []string{}
-	}
-	m.emit(protocol.AgentEndEvent{Type: protocol.TypeAgentEnd, MessageIDs: ids})
-	m.session.markAgentEnded()
 }
 
 func (m *eventMapper) emitError(appErr protocol.AppError) {
