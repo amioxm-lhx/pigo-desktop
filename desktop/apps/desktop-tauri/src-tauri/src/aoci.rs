@@ -59,13 +59,17 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(300);
 const STEP_OUTPUT_LIMIT: usize = 8 * 1024;
 const MAX_FINDINGS: usize = 20;
 
-/// What the settings page persists. Only the path is a user decision; every
-/// other value is derived and therefore never stored.
+/// What the settings page persists. Only the path and the index language are
+/// user decisions; every other value is derived and therefore never stored.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Settings {
     /// Absolute path the user picked. Empty means auto-detect.
     binary_path: String,
+    /// `zh-CN`, `en-US`, or empty to follow the interface language. The index
+    /// text is committed to Git, so the choice belongs to the person rather
+    /// than to a per-session default.
+    locale: String,
 }
 
 /// What `status` reports and `sync` reconciles against.
@@ -79,6 +83,11 @@ struct Probe {
     project_enabled: bool,
     registered: bool,
     detail: Option<String>,
+    /// Stored index language; empty means "follow the interface".
+    locale: String,
+    /// The project record as host-core reports it, for the read-only block in
+    /// Settings. Filled by `status` only.
+    record: Option<Value>,
     /// Filled by `status` only. `sync` runs on every prompt second-hand and
     /// must not pay for a second child process just to look richer.
     index: Option<IndexState>,
@@ -190,6 +199,8 @@ impl Probe {
             "projectEnabled": self.project_enabled,
             "registered": self.registered,
             "detail": self.detail,
+            "locale": self.locale,
+            "record": self.record,
             "index": self.index.as_ref().map(IndexState::to_json),
         })
     }
@@ -201,7 +212,9 @@ impl Probe {
 pub async fn status(state: &Arc<AppState>, project_path: Option<&str>) -> Value {
     let mut probe = probe(state, project_path).await;
     if let Some(root) = project_path {
-        probe.registered = project_record(state, root).await.is_some();
+        let record = project_record(state, root).await;
+        probe.registered = record.is_some();
+        probe.record = record;
         // Only the index-owning project has anything to ask about, and only a
         // usable binary can answer. A failure stays quiet: the install state
         // above already explains what is missing.
@@ -423,6 +436,15 @@ fn normalize_locale(raw: &str) -> &'static str {
 pub async fn sync(state: &Arc<AppState>, project_path: Option<&str>, recheck: bool) -> Value {
     if recheck {
         forget_versions();
+        // `aoci mcp` binds the repository it was started with, so a global
+        // record would hand every other project this repository's tools. A
+        // project record shadows a global one by id, but that only protects
+        // the project it belongs to — clear any same-id global leftover when
+        // the user asks for an explicit recheck.
+        let _ = state
+            .host
+            .call("mcp.remove", json!({ "id": SERVER_ID, "level": "global" }))
+            .await;
     }
     let mut probe = probe(state, project_path).await;
     let Some(root) = project_path else {
@@ -501,6 +523,26 @@ pub async fn set_path(
     store_settings(state, &settings)?;
     forget_versions();
     Ok(sync(state, project_path, false).await)
+}
+
+/// Persist the index language. An unsupported value is refused rather than
+/// silently downgraded: `init` writes the locale into the committed index
+/// header, so a wrong choice costs a rebuild of the index files.
+pub async fn set_locale(
+    state: &Arc<AppState>,
+    raw: &str,
+    project_path: Option<&str>,
+) -> Result<Value, String> {
+    let value = match raw.trim() {
+        "" => String::new(),
+        "zh-CN" => "zh-CN".to_string(),
+        "en-US" => "en-US".to_string(),
+        other => return Err(format!("unsupported locale: {other}")),
+    };
+    let mut settings = load_settings(state);
+    settings.locale = value;
+    store_settings(state, &settings)?;
+    Ok(status(state, project_path).await)
 }
 
 /// The binary picker. The page saves the answer through `set_path`, so a
@@ -706,6 +748,8 @@ async fn probe(state: &Arc<AppState>, project_path: Option<&str>) -> Probe {
         project_enabled,
         registered: false,
         detail,
+        locale: settings.locale,
+        record: None,
         index: None,
     }
 }

@@ -829,6 +829,12 @@ export const api = {
       IPC.invoke.aociVerify,
       projectPath ? { projectPath } : {},
     ),
+  /** Persist the language `init` writes into the committed index files. */
+  setAociLocale: (locale: string, projectPath?: string) =>
+    invoke<AociStatus>(IPC.invoke.aociSetLocale, {
+      locale,
+      ...(projectPath ? { projectPath } : {}),
+    }),
 
   // --- Skill market ----------------------------------------------------------
   searchSkillMarket: (query: string, sources: { id: string; name: string; url: string }[]) =>

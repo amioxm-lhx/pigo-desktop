@@ -9,12 +9,12 @@ import type {
 import { api } from "../lib/api";
 import { aociBuildPrompt } from "../lib/aoci-prompt";
 import { useAppStore } from "../stores/app-store";
-import { Button, Input, TooltipButton, cx } from "./ui";
+import { Button, TooltipButton, cx } from "./ui";
 import { IconClose } from "./icons";
 import { CognitionRunResult } from "./CognitionRunResult";
 import { SettingsCard, SettingsRow } from "../features/settings/primitives";
 
-type Busy = null | "save" | "pick" | "sync" | "open" | "init" | "verify" | "build";
+type Busy = null | "sync" | "open" | "init" | "verify" | "build";
 
 /** The last CLI run, so the dialog can show its steps and findings. */
 type Run =
@@ -35,12 +35,11 @@ function phaseOf(status: AociStatus): Phase {
 /**
  * Project menu → Cognition index: the per-project entry for AOCI-CODE.
  *
- * The index is a property of one repository (its `aoci.txt` and `.aoci/`
- * live there), so the entry sits on the project row rather than in the app's
- * Settings. AOCI-CODE itself is user-installed tooling: this dialog never
- * installs, downloads or runs `init`/`scan`. It owns the one machine-wide
- * value (where the binary lives) and otherwise reports what the shell would
- * do for this project on the next launch.
+ * The index is a property of one repository (its `aoci.txt` and `.aoci/` live
+ * there), so generating it belongs on the project row. Configuration does not:
+ * the binary path and the index language are machine-wide and live in
+ * Settings → Agent → Cognition index, which this dialog links to instead of
+ * duplicating.
  */
 export function ProjectCognitionDialog({
   projectPath,
@@ -52,18 +51,13 @@ export function ProjectCognitionDialog({
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const showToast = useAppStore((state) => state.showToast);
   const [status, setStatus] = useState<AociStatus | null>(null);
-  const [draft, setDraft] = useState("");
-  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState<Run>(null);
 
   const apply = useCallback((next: AociStatus) => {
     setStatus(next);
-    setDraft(next.configuredPath);
-    setDirty(false);
   }, []);
 
   useEffect(() => {
@@ -80,38 +74,6 @@ export function ProjectCognitionDialog({
       cancelled = true;
     };
   }, [apply, projectPath]);
-
-  /** Save the field, or one explicit value (the picker and "auto" both do). */
-  const save = useCallback(
-    async (value?: string) => {
-      if (busy) return;
-      setBusy("save");
-      setError(null);
-      try {
-        apply(await api.setAociPath(value ?? draft, projectPath));
-        showToast(t("settings.aoci.saved"), { variant: "success" });
-      } catch (cause) {
-        setError((cause as Error).message);
-      } finally {
-        setBusy(null);
-      }
-    },
-    [apply, busy, draft, projectPath, showToast, t],
-  );
-
-  const pick = async () => {
-    if (busy) return;
-    setBusy("pick");
-    setError(null);
-    try {
-      const picked = await api.pickAociBinary();
-      if (!picked.canceled && picked.path) await save(picked.path);
-    } catch (cause) {
-      setError((cause as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  };
 
   // Re-probing is a separate action because the version answer is cached per
   // binary path for the process lifetime: after an upgrade the dialog must be
@@ -285,6 +247,12 @@ export function ProjectCognitionDialog({
                   </span>
                 </div>
 
+                {phase === "uninstalled" || phase === "oldVersion" ? (
+                  <p className="settings-row-desc">
+                    {t("settings.aoci.settingsHint")}
+                  </p>
+                ) : null}
+
                 <SettingsRow
                   wide
                   title={t("settings.aoci.generateTitle")}
@@ -353,52 +321,6 @@ export function ProjectCognitionDialog({
                     />
                   )
                 ) : null}
-
-                <SettingsRow
-                  wide
-                  title={t("settings.aoci.binaryLabel")}
-                  description={t("settings.aoci.binaryHint", {
-                    source: t(`settings.aoci.source.${status.source}`),
-                  })}
-                >
-                  <div className="aoci-path">
-                    <Input
-                      value={draft}
-                      title={draft}
-                      aria-label={t("settings.aoci.binaryLabel")}
-                      placeholder={t("settings.aoci.binaryPlaceholder")}
-                      onChange={(event) => {
-                        setDraft(event.target.value);
-                        setDirty(true);
-                      }}
-                    />
-                    <Button disabled={busy !== null} onClick={() => void pick()}>
-                      {t("settings.aoci.chooseBinary")}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      disabled={busy !== null || !dirty}
-                      onClick={() => void save()}
-                    >
-                      {t("common.save")}
-                    </Button>
-                    {status.configuredPath ? (
-                      <Button
-                        variant="ghost"
-                        disabled={busy !== null}
-                        onClick={() => void save("")}
-                      >
-                        {t("settings.aoci.useAuto")}
-                      </Button>
-                    ) : null}
-                  </div>
-                </SettingsRow>
-
-                <SettingsRow title={t("settings.aoci.versionLabel")}>
-                  <code className="im-channel-code" title={status.version ?? ""}>
-                    {status.version ?? "—"}
-                  </code>
-                </SettingsRow>
 
                 <SettingsRow
                   wide

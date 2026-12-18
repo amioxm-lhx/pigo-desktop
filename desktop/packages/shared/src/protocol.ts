@@ -235,6 +235,7 @@ export const IPC = {
     aociOpenPanel: "pi-desktop/aoci/openPanel",
     aociInitialize: "pi-desktop/aoci/initialize",
     aociVerify: "pi-desktop/aoci/verify",
+    aociSetLocale: "pi-desktop/aoci/setLocale",
     skillList: "pi-desktop/skill/list",
     skillCreate: "pi-desktop/skill/create",
     skillImport: "pi-desktop/skill/import",

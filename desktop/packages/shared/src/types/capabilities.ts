@@ -113,6 +113,17 @@ export type AociIndexState = {
   volumes?: Record<string, string>;
 };
 
+/** The project-scoped MCP record pigo maintains, as host-core reports it. */
+export type AociRecord = {
+  id: string;
+  label?: string;
+  level?: string;
+  projectPath?: string;
+  command?: string;
+  args?: string[];
+  enabled?: boolean;
+};
+
 export type AociStatus = {
   /** The binary was found on PATH, an install directory, or the env override. */
   installed: boolean;
@@ -131,6 +142,10 @@ export type AociStatus = {
   /** The project-scoped MCP record pigo owns is in place. */
   registered: boolean;
   detail?: string;
+  /** Stored index language; empty means "follow the interface language". */
+  locale?: string;
+  /** The project-scoped MCP record, for the read-only block in Settings. */
+  record?: AociRecord;
   /** Absent on `sync` (the prompt path must stay cheap) and before `init`. */
   index?: AociIndexState;
 };

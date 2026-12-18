@@ -840,6 +840,14 @@ pub async fn route(
                 Err(message) => err("AOCI_UNAVAILABLE", message),
             }
         }
+        "pi-desktop/aoci/setLocale" => {
+            let project = aoci_project(state, &params).await;
+            let locale = arg_str(&params, &["locale"]).unwrap_or("");
+            match crate::aoci::set_locale(state, locale, project.as_deref()).await {
+                Ok(result) => ok(result),
+                Err(message) => err("INVALID_ARGUMENT", message),
+            }
+        }
 
         // ── workspace file panel ──────────────────────────────────────────
         "pi-desktop/workspace/diff" => {

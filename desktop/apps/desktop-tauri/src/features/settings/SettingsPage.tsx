@@ -24,6 +24,7 @@ import {
   IconKeyboard,
   IconSearch,
   IconServer,
+  IconDatabase,
   IconSliders,
   IconSparkles,
 } from "../../components/icons";
@@ -38,6 +39,7 @@ import { NetworkProxySection } from "../../components/settings/NetworkProxySecti
 import { ProjectsPage } from "../../pages/ProjectsPage";
 import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentMcpPage } from "../../components/settings/AgentMcpPage";
+import { AgentAociPage } from "../../components/settings/AgentAociPage";
 import { RemoteChannelsPage } from "../../components/settings/RemoteChannelsPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
 import {
@@ -176,6 +178,7 @@ export function SettingsPage() {
       agent: <IconBot size={14} />,
       skills: <IconBookOpen size={14} />,
       mcp: <IconServer size={14} />,
+      aoci: <IconDatabase size={14} />,
       channels: <IconGlobe size={14} />,
       subagents: <IconBot size={14} />,
       import: <IconDownload size={14} />,
@@ -414,6 +417,7 @@ export function SettingsPage() {
           {tab === "skills" && <AgentSkillsPage />}
 
           {tab === "mcp" && <AgentMcpPage />}
+          {tab === "aoci" && <AgentAociPage />}
           {tab === "channels" && <RemoteChannelsPage />}
 
           {tab === "subagents" && <AgentSubagentsPage />}
