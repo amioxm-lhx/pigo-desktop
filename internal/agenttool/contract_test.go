@@ -5,55 +5,158 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/smallnest/pigo/internal/contractspec"
 )
 
-// toolContracts pins the parameter surface the desktop's host-core tools expose.
-// The CLI is the side that aligns to host-core (audit R1), so a rename or an
-// added parameter must show up here as an intentional edit rather than drift.
-var toolContracts = map[string][]string{
-	"read":  {"limit", "offset", "path"},
-	"write": {"content", "path"},
-	"grep":  {"caseInsensitive", "glob", "headLimit", "include", "outputMode", "path", "pattern"},
-	"find":  {"glob", "limit", "path", "pattern"},
-	"bash":  {"command", "run_in_background", "timeoutMs", "timeout_ms"},
-	// The desktop's skill loader is `Skill` with one `id` string; the CLI uses
-	// the same name and parameter so a skill or prompt written for one surface
-	// works on the other (audit A2/R2).
-	"Skill": {"id"},
+// The tool parameter surface the desktop's host-core tools expose lives in
+// contracts/tool-schemas.json. The Rust side asserts builtin_tool_defs against
+// the same file, so a rename or an added parameter must be mirrored here as an
+// intentional edit instead of drifting between the two surfaces (audit R1).
+type toolPair struct {
+	Host         string   `json:"host"`
+	CLI          string   `json:"cli"`
+	Properties   []string `json:"properties"`
+	Required     []string `json:"required"`
+	CLIExtras    []string `json:"cliExtras"`
+	Incompatible bool     `json:"incompatible"`
+	Difference   *struct {
+		Reason   string `json:"reason"`
+		Decision string `json:"decision"`
+	} `json:"difference"`
 }
 
-func TestToolSchemaContract(t *testing.T) {
-	tools := []interface {
+type sidecarOwnedTool struct {
+	Tool       string   `json:"tool"`
+	Properties []string `json:"properties"`
+	Required   []string `json:"required"`
+	AssertedBy []string `json:"assertedBy"`
+}
+
+type toolSchemas struct {
+	Pairs        []toolPair         `json:"pairs"`
+	SidecarOwned []sidecarOwnedTool `json:"sidecarOwned"`
+}
+
+func loadToolSchemas(t *testing.T) toolSchemas {
+	t.Helper()
+	var schemas toolSchemas
+	if err := json.Unmarshal(contractspec.MustLoad(t, "tool-schemas.json"), &schemas); err != nil {
+		t.Fatalf("contracts/tool-schemas.json: %v", err)
+	}
+	return schemas
+}
+
+// schemaSurface decodes a tool schema into its property and required name sets.
+func schemaSurface(t *testing.T, tool interface {
+	Name() string
+	Schema() json.RawMessage
+}) (properties, required []string) {
+	t.Helper()
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if err := json.Unmarshal(tool.Schema(), &schema); err != nil {
+		t.Fatalf("%s schema: %v", tool.Name(), err)
+	}
+	for name := range schema.Properties {
+		properties = append(properties, name)
+	}
+	sort.Strings(properties)
+	required = append(required, schema.Required...)
+	sort.Strings(required)
+	return properties, required
+}
+
+func cliTools() map[string]interface {
+	Name() string
+	Schema() json.RawMessage
+} {
+	return map[string]interface {
 		Name() string
 		Schema() json.RawMessage
 	}{
-		&ReadTool{}, &WriteTool{}, &GrepTool{}, &FindTool{}, &BashTool{}, &SkillTool{},
+		"read":  &ReadTool{},
+		"write": &WriteTool{},
+		"grep":  &GrepTool{},
+		"find":  &FindTool{},
+		"bash":  &BashTool{},
+		"edit":  &EditTool{},
 	}
-	for _, tool := range tools {
-		want, ok := toolContracts[tool.Name()]
+}
+
+func TestToolSchemaContract(t *testing.T) {
+	schemas := loadToolSchemas(t)
+	tools := cliTools()
+	for _, pair := range schemas.Pairs {
+		tool, ok := tools[pair.CLI]
 		if !ok {
-			t.Fatalf("no contract recorded for tool %q", tool.Name())
+			t.Fatalf("contract names cli tool %q, which this package does not define", pair.CLI)
 		}
-		var schema struct {
-			Properties map[string]json.RawMessage `json:"properties"`
-		}
-		if err := json.Unmarshal(tool.Schema(), &schema); err != nil {
-			t.Fatalf("%s schema: %v", tool.Name(), err)
-		}
-		got := make([]string, 0, len(schema.Properties))
-		for name := range schema.Properties {
-			got = append(got, name)
-		}
-		sort.Strings(got)
-		if len(got) != len(want) {
-			t.Fatalf("%s parameters = %v, want %v", tool.Name(), got, want)
-		}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Fatalf("%s parameters = %v, want %v", tool.Name(), got, want)
+		if pair.Incompatible {
+			// The surfaces are declared incompatible (Edit/hashline); the fixture
+			// still has to say why and point at the decision.
+			if pair.Difference == nil || pair.Difference.Reason == "" || pair.Difference.Decision == "" {
+				t.Fatalf("%s/%s is marked incompatible without a difference declaration", pair.Host, pair.CLI)
 			}
+			continue
+		}
+		want := append(append([]string(nil), pair.Properties...), pair.CLIExtras...)
+		sort.Strings(want)
+		got, _ := schemaSurface(t, tool)
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s properties = %v, want %v (fixture %s)", pair.CLI, got, want, pair.Properties)
+		}
+		_, gotRequired := schemaSurface(t, tool)
+		wantRequired := append([]string(nil), pair.Required...)
+		sort.Strings(wantRequired)
+		if strings.Join(gotRequired, ",") != strings.Join(wantRequired, ",") {
+			t.Fatalf("%s required = %v, want %v", pair.CLI, gotRequired, wantRequired)
 		}
 	}
+}
+
+// TestSidecarOwnedToolSchemas pins tools both surfaces define on their own. The
+// fixture lists who must assert them so deleting one side's assertion cannot
+// silently drop the contract.
+func TestSidecarOwnedToolSchemas(t *testing.T) {
+	schemas := loadToolSchemas(t)
+	own := map[string]interface {
+		Name() string
+		Schema() json.RawMessage
+	}{
+		"Skill": &SkillTool{},
+	}
+	for _, contract := range schemas.SidecarOwned {
+		if !contains(contract.AssertedBy, "root-go") {
+			continue
+		}
+		tool, ok := own[contract.Tool]
+		if !ok {
+			t.Fatalf("fixture expects the root module to assert %q, which this package does not define", contract.Tool)
+		}
+		gotProperties, gotRequired := schemaSurface(t, tool)
+		wantProperties := append([]string(nil), contract.Properties...)
+		sort.Strings(wantProperties)
+		wantRequired := append([]string(nil), contract.Required...)
+		sort.Strings(wantRequired)
+		if strings.Join(gotProperties, ",") != strings.Join(wantProperties, ",") {
+			t.Fatalf("%s properties = %v, want %v", contract.Tool, gotProperties, wantProperties)
+		}
+		if strings.Join(gotRequired, ",") != strings.Join(wantRequired, ",") {
+			t.Fatalf("%s required = %v, want %v", contract.Tool, gotRequired, wantRequired)
+		}
+	}
+}
+
+func contains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 // TestReadOffsetIsZeroBased pins the one semantic difference that is easy to
