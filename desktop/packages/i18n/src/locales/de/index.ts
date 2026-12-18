@@ -909,6 +909,8 @@ export const de = {
     importSkill: "Importieren",
     imported: "Importiert",
     skillImported: "Importiert {{name}}",
+    skillImportRejected:
+      "Die Datei wurde nicht importiert. Ein Skill braucht einen kleingeschriebenen Namen (Buchstaben, Ziffern, Bindestriche) und eine Beschreibung.",
     skillsEmpty: "Keine Fähigkeiten in diesem Ordner",
     subagentsEmpty: "Noch keine eigenen Subagenten",
     addMcp: "Hinzufügen",

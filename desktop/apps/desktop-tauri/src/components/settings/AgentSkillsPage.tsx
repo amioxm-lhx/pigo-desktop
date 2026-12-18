@@ -258,6 +258,13 @@ export function AgentSkillsPage() {
         }
       }
     } catch (error) {
+      // The host rejects a document it cannot normalize (missing description,
+      // oversized file, duplicate). Show the actionable rules instead of the
+      // internal error text.
+      if ((error as { code?: string }).code === "SKILL_INVALID") {
+        showToast(t("settings.skillImportRejected"), { variant: "error" });
+        return;
+      }
       showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
     } finally {
       setBusyId(null);

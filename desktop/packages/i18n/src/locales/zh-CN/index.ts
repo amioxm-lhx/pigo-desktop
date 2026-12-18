@@ -900,6 +900,7 @@ export const zhCN = {
     importSkill: "导入",
     imported: "已导入",
     skillImported: "已导入 {{name}}",
+    skillImportRejected: "该文件未导入。技能名称需为小写字母、数字或连字符，且必须包含描述。",
     skillsEmpty: "此目录中没有技能",
     subagentsEmpty: "还没有你自己的子智能体",
     addMcp: "新增",

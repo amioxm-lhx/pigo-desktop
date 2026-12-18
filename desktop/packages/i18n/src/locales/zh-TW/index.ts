@@ -900,6 +900,7 @@ export const zhTW = {
     importSkill: "匯入",
     imported: "已匯入",
     skillImported: "已匯入 {{name}}",
+    skillImportRejected: "該檔案未匯入。技能名稱需為小寫字母、數字或連字號，且必須包含描述。",
     skillsEmpty: "此目錄中沒有技能",
     subagentsEmpty: "還沒有你自己的子智慧體",
     addMcp: "新增",

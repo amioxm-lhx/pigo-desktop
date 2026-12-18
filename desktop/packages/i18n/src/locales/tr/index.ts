@@ -905,6 +905,8 @@ export const tr = {
     importSkill: "İçe aktar",
     imported: "İçe aktarıldı",
     skillImported: "{{name}} içe aktarıldı",
+    skillImportRejected:
+      "Dosya içe aktarılmadı. Bir beceri küçük harfli bir ad (harf, rakam, tire) ve açıklama gerektirir.",
     skillsEmpty: "Bu klasörde beceri yok",
     subagentsEmpty: "Henüz kendi alt ajanınız yok",
     addMcp: "Ekle",

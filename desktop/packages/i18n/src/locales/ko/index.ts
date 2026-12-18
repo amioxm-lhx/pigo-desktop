@@ -900,6 +900,8 @@ export const ko = {
     importSkill: "가져오기",
     imported: "가져옴",
     skillImported: "{{name}} 가져옴",
+    skillImportRejected:
+      "파일을 가져오지 못했습니다. 스킬에는 소문자 이름(영문, 숫자, 하이픈)과 설명이 필요합니다.",
     skillsEmpty: "이 폴더에 스킬 없음",
     subagentsEmpty: "내 서브에이전트가 아직 없음",
     addMcp: "추가",

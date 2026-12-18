@@ -907,6 +907,8 @@ export const en = {
     importSkill: "Import",
     imported: "Imported",
     skillImported: "Imported {{name}}",
+    skillImportRejected:
+      "That file was not imported. A skill needs a lowercase name (letters, digits, hyphens) and a description.",
     skillsEmpty: "No skills in this folder",
     subagentsEmpty: "No subagents of your own yet",
     addMcp: "Add",

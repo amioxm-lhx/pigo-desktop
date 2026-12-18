@@ -909,6 +909,8 @@ export const fr = {
     importSkill: "Importer",
     imported: "Importé",
     skillImported: "Importé {{name}}",
+    skillImportRejected:
+      "Le fichier n'a pas été importé. Une compétence requiert un nom en minuscules (lettres, chiffres, tirets) et une description.",
     skillsEmpty: "Aucune compétence dans ce dossier",
     subagentsEmpty: "Aucun sous-agent pour l'instant",
     addMcp: "Ajouter",
