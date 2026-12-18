@@ -746,6 +746,9 @@ export const de = {
       toolsHint:
         "Nur-Lese-Werkzeuge (aoci_rules, aoci_overview) überspringen die Freigabe; schreibende fragen weiterhin.",
       recheck: "Erneut prüfen",
+      buildWithAssistant: "Assistent schreibt Einträge",
+      buildHint: "Öffnet eine neue Sitzung mit vorausgefüllter, nicht gesendeter Anweisung. Währenddessen gibt es ungespeicherte Änderungen.",
+      assistantFailed: "Neue Sitzung konnte nicht geöffnet werden",
       generateTitle: "Erzeugen",
       generateHint: "Zuerst Gerüst und Basislinie; die Einträge schreibt der Assistent.",
       initialize: "Index initialisieren",

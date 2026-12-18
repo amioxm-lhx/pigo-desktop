@@ -746,6 +746,9 @@ export const tr = {
       toolsHint:
         "Salt okunur araçlar (aoci_rules, aoci_overview) onay istemez; yazan araçlar yine sorar.",
       recheck: "Yeniden denetle",
+      buildWithAssistant: "Kayıtları asistan yazsın",
+      buildHint: "Yönerge önceden doldurulmuş yeni bir oturum açar, göndermez. Yazma sırasında işlenmemiş değişiklikler görünür.",
+      assistantFailed: "Yeni oturum açılamadı",
       generateTitle: "Üret",
       generateHint: "Önce iskelet ve taban; kayıtları asistan yazar.",
       initialize: "Dizini başlat",

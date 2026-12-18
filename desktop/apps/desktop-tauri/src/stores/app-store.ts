@@ -736,6 +736,9 @@ export const useAppStore = create<AppState>((set, get) => {
 
 
   clearComposerPrefill: () => set({ composerPrefill: null }),
+  /** Queue text for one session's composer; the draft hook consumes it once. */
+  prefillComposer: (sessionId, text) =>
+    set({ composerPrefill: { sessionId, text, fileReferences: [] } }),
   };
 });
 

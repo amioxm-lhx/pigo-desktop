@@ -384,6 +384,8 @@ export type AppState = {
   dismissToast: (id: number) => void;
   composerPrefill: ComposerPrefill | null;
   clearComposerPrefill: () => void;
+  /** Queue text for one session's composer; the draft hook consumes it once. */
+  prefillComposer: (sessionId: string, text: string) => void;
   /** Renderer-only subagent details selected from the transcript. */
   subagentPanel: SubagentPanelSelection | null;
   workPanelOpen: boolean;

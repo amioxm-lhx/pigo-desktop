@@ -746,6 +746,9 @@ export const es = {
       toolsHint:
         "Las herramientas de solo lectura (aoci_rules, aoci_overview) no piden autorización; las de escritura siguen pidiéndola.",
       recheck: "Comprobar de nuevo",
+      buildWithAssistant: "Que el asistente escriba las entradas",
+      buildHint: "Abre una sesión nueva con la instrucción escrita pero sin enviar. Mientras escribe habrá cambios sin confirmar.",
+      assistantFailed: "No se pudo abrir una sesión nueva",
       generateTitle: "Generar",
       generateHint: "Primero el esqueleto y la línea base; el asistente escribe las entradas.",
       initialize: "Inicializar índice",

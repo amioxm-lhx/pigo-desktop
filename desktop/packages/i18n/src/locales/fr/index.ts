@@ -746,6 +746,9 @@ export const fr = {
       toolsHint:
         "Les outils en lecture seule (aoci_rules, aoci_overview) n'exigent pas d'autorisation ; ceux qui écrivent en demandent toujours une.",
       recheck: "Vérifier à nouveau",
+      buildWithAssistant: "Laisser l'assistant écrire les entrées",
+      buildHint: "Ouvre une session avec la consigne pré-remplie, non envoyée. Le dépôt aura des modifications non validées pendant l'écriture.",
+      assistantFailed: "Impossible d'ouvrir une nouvelle session",
       generateTitle: "Générer",
       generateHint: "D'abord le squelette et la référence ; l'assistant écrit les entrées.",
       initialize: "Initialiser l'index",

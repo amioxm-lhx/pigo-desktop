@@ -744,6 +744,9 @@ export const en = {
       toolsHint:
         "Read-only tools (aoci_rules, aoci_overview) skip approval; writing tools still ask.",
       recheck: "Check again",
+      buildWithAssistant: "Let the assistant write entries",
+      buildHint: "Opens a new session with the instruction pre-filled, not sent. The project shows uncommitted changes while it writes.",
+      assistantFailed: "Could not open a new session",
       generateTitle: "Generate",
       generateHint: "Build the skeleton and baseline first; the assistant writes the entries.",
       initialize: "Initialize index",

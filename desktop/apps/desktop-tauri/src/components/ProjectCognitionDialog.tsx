@@ -7,13 +7,14 @@ import type {
   AociVerifyResult,
 } from "@pi-desktop/shared";
 import { api } from "../lib/api";
+import { aociBuildPrompt } from "../lib/aoci-prompt";
 import { useAppStore } from "../stores/app-store";
 import { Button, Input, TooltipButton, cx } from "./ui";
 import { IconClose } from "./icons";
 import { CognitionRunResult } from "./CognitionRunResult";
 import { SettingsCard, SettingsRow } from "../features/settings/primitives";
 
-type Busy = null | "save" | "pick" | "sync" | "open" | "init" | "verify";
+type Busy = null | "save" | "pick" | "sync" | "open" | "init" | "verify" | "build";
 
 /** The last CLI run, so the dialog can show its steps and findings. */
 type Run =
@@ -181,6 +182,29 @@ export function ProjectCognitionDialog({
     }
   };
 
+  /**
+   * The conversation half. Entries are semantic, so only the model can author
+   * them; a new session is opened with the instruction pre-filled but *not*
+   * sent, so the person still decides when tokens start being spent.
+   */
+  const buildWithAssistant = async () => {
+    if (busy) return;
+    setBusy("build");
+    setError(null);
+    try {
+      await useAppStore.getState().newSession({ projectPath });
+      const sessionId = useAppStore.getState().activeSessionId;
+      if (!sessionId) throw new Error(t("settings.aoci.assistantFailed"));
+      useAppStore
+        .getState()
+        .prefillComposer(sessionId, aociBuildPrompt(i18n.language));
+      onClose();
+    } catch (cause) {
+      setError((cause as Error).message);
+      setBusy(null);
+    }
+  };
+
   const phase = status ? phaseOf(status) : "uninstalled";
 
   const dialog = (
@@ -289,8 +313,20 @@ export function ProjectCognitionDialog({
                         ? t("settings.aoci.verifying")
                         : t("settings.aoci.verify")}
                     </Button>
+                    <Button
+                      disabled={busy !== null || !status.projectEnabled}
+                      onClick={() => void buildWithAssistant()}
+                    >
+                      {t("settings.aoci.buildWithAssistant")}
+                    </Button>
                   </div>
                 </SettingsRow>
+
+                {status.projectEnabled ? (
+                  <p className="settings-row-desc">
+                    {t("settings.aoci.buildHint")}
+                  </p>
+                ) : null}
 
                 {status.index?.baselineExists ? (
                   <p className="settings-row-desc">
