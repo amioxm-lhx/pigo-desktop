@@ -1,0 +1,5 @@
+{
+  "$comment": "Field set of CompactionRecord (desktop/crates/host-core/src/transcripts.rs). hostOnly lists fields the sidecar never writes because only the provider call knows them.",
+  "fields": ["createdAt", "details", "firstKeptMessageId", "id", "modelId", "providerId", "retainedTail", "summary", "throughMessageId", "tokensBefore", "usage"],
+  "hostOnly": ["usage"]
+}

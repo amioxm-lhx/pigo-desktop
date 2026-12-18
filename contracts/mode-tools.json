@@ -1,0 +1,10 @@
+{
+  "$comment": "Tool sets exposed per mode. agent is the builtin tool set (host-core builtin_tool_defs); plan/goal are contract modes whose allowed set is contract_mode_allows. allowedExtra lists names the host allows that are not builtin tools, so they never appear in the sidecar catalog.",
+  "agent": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
+  "plan": ["Read", "Glob", "Grep"],
+  "goal": ["Read", "Glob", "Grep", "Bash"],
+  "allowedExtra": {
+    "plan": ["BrowserPreview", "new_context"],
+    "goal": ["BrowserPreview", "new_context"]
+  }
+}
