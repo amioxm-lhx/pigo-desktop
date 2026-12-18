@@ -1393,6 +1393,54 @@ servers speak line-delimited JSON-RPC, HTTP servers may answer with JSON or
 `text/event-stream`, discovery is capped at 64 tools per server, and an
 admitted call comes back through host-core's `tools.execute` dispatch.
 
+### 12a.1 AOCI cognition index (external binary)
+
+AOCI-CODE is user-installed tooling, never bundled or downloaded. When the
+shell finds its binary on `PATH`, in the platform install directories, or at
+`PI_DESKTOP_AOCI_BIN`, and the open project carries `aoci.txt`, it registers a
+project-level stdio MCP record it owns exclusively:
+
+```text
+id: aoci-mcp           command: <resolved binary>
+level: project         args: ["--repo", <project root>, "mcp"]
+```
+
+The record is written to `<project>/.agents/servers/aoci-mcp.json` and
+reconciled on project open, project switch, and before every launch. No other
+id is written or removed, so user-created `aoci-*` records are never touched.
+When `aoci.txt` or the binary disappears, the record is removed on the next
+sync. `aoci version` must report 0.2.0 or newer; the probe is cached per binary
+path for the process lifetime.
+
+Discovery order is: the path saved from the project row's menu → Cognition
+index (shell-owned `<data>/aoci.json`, field `binaryPath`), then
+`PI_DESKTOP_AOCI_BIN`, then `PATH`, then the usual install directories
+(`~/.local/bin`, `~/bin`, `~/.aoci/bin`, and per platform `/usr/local/bin`,
+`/opt/homebrew/bin` or `%LOCALAPPDATA%\Programs\aoci`). A configured path is
+authoritative: a stale one reports an error instead of silently falling back to
+a different binary. The index itself is per repository, so the entry lives on
+the project row rather than in the app Settings, and every channel accepts an
+explicit `projectPath` (falling back to the open workspace).
+
+- `pi-desktop/aoci/status({ projectPath? })` → `AociStatus` (read-only)
+- `pi-desktop/aoci/sync({ projectPath?, recheck? })` → `AociStatus` after
+  reconciling the record; `recheck` drops the cached `aoci --version` probe
+- `pi-desktop/aoci/setPath({ path, projectPath? })` → `AociStatus`; empty
+  clears the setting back to auto-detect, a non-file path is rejected with
+  `INVALID_ARGUMENT`
+- `pi-desktop/aoci/pickBinary` → `{ canceled, path? }`, the native picker
+- `pi-desktop/aoci/openPanel({ projectPath? })` → `{ ok, url }`, running
+  `aoci --repo <root> ui --detach --json` and opening the reported URL through
+  the system browser
+
+`AociStatus` = `{ installed, bin?, configuredPath, source:
+"settings"|"env"|"path"|"none", version?, versionOk, projectPath?,
+projectEnabled, registered, detail? }`; `detail` names the first missing piece
+(no binary / old version / no `aoci.txt` / registration failure). This is also
+the one exception to 07-plugins/04's "MCP tools are medium" rule:
+`aoci_rules` and `aoci_overview` are declared `risk: "low"`; everything else
+the server exposes stays `medium`.
+
 ## 12b. User skill API (D194)
 
 User skills are Markdown documents scanned from `~/.agents/skills` and

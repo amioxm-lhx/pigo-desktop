@@ -159,14 +159,6 @@ pub async fn route(
         return envelope_result("sidecar", result);
     }
 
-    // Repo Wiki channels are owned by the shell, not host-core: build/query
-    // children, MCP registration and evidence jumps all live in pigo_bin.rs.
-    // Keep this before the generic local-handler match so no fallback can
-    // swallow them (plan §2.3.1 / §9).
-    if let Some(result) = crate::pigo_bin::try_route(&app, state, channel, &params).await {
-        return result;
-    }
-
     // 2. Local and wrapped handlers.
     match channel {
         // ── app ────────────────────────────────────────────────────────────
@@ -697,6 +689,7 @@ pub async fn route(
             if result.is_ok() {
                 let project = workspace_root(state).await;
                 crate::plugin_host::sync(state, project.as_deref()).await;
+                crate::aoci::sync(state, project.as_deref(), false).await;
             }
             envelope_result("host", result)
         }
@@ -728,6 +721,7 @@ pub async fn route(
                     }
                     let project = workspace_root(state).await;
                     crate::plugin_host::sync(state, project.as_deref()).await;
+                    crate::aoci::sync(state, project.as_deref(), false).await;
                     ok(json!({ "workspace": payload["workspace"].clone(), "canceled": false }))
                 }
                 Err(e) => envelope::envelope_from_rpc("host", &e),
@@ -785,6 +779,43 @@ pub async fn route(
                     err("INVALID_ARGUMENT", message)
                 }
                 Err(crate::git_clone::CloneFailure::Git(message)) => err("INTERNAL", message),
+            }
+        }
+
+        // ── AOCI cognition index (external binary) ────────────────────────
+        // AOCI-CODE stays a user-installed tool: these channels only report
+        // what was found, reconcile the project's MCP record, and open the
+        // official panel. Nothing is bundled or downloaded. The entry lives on
+        // the project row's menu, so each channel accepts an explicit
+        // `projectPath` and only falls back to the open workspace.
+        "pi-desktop/aoci/status" => {
+            let project = aoci_project(state, &params).await;
+            ok(crate::aoci::status(state, project.as_deref()).await)
+        }
+        // `recheck` drops the cached `aoci --version`, so the dialog can report
+        // an upgrade without asking the user to restart the app.
+        "pi-desktop/aoci/sync" => {
+            let project = aoci_project(state, &params).await;
+            let recheck = params
+                .get("recheck")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            ok(crate::aoci::sync(state, project.as_deref(), recheck).await)
+        }
+        "pi-desktop/aoci/setPath" => {
+            let path = arg_str(&params, &["path"]).unwrap_or("").to_string();
+            let project = aoci_project(state, &params).await;
+            match crate::aoci::set_path(state, &path, project.as_deref()).await {
+                Ok(status) => ok(status),
+                Err(message) => err("INVALID_ARGUMENT", message),
+            }
+        }
+        "pi-desktop/aoci/pickBinary" => ok(crate::aoci::pick_binary(&app)),
+        "pi-desktop/aoci/openPanel" => {
+            let project = aoci_project(state, &params).await;
+            match crate::aoci::open_panel(&app, state, project.as_deref()).await {
+                Ok(url) => ok(json!({ "ok": true, "url": url })),
+                Err(message) => err("AOCI_UNAVAILABLE", message),
             }
         }
 
@@ -1402,12 +1433,24 @@ fn host_session_method(channel: &str) -> String {
     .to_string()
 }
 
-async fn workspace_root(state: &std::sync::Arc<AppState>) -> Option<String> {
+pub async fn workspace_root(state: &std::sync::Arc<AppState>) -> Option<String> {
     let workspace = state.host.call("workspace.get", json!({})).await.ok()?;
     workspace
         .pointer("/workspace/path")
         .and_then(|p| p.as_str())
         .map(String::from)
+}
+
+/// The project an AOCI channel acts on: the one the renderer names (its own
+/// row in the sidebar) or, when it names none, the open workspace.
+async fn aoci_project(state: &std::sync::Arc<AppState>, params: &Value) -> Option<String> {
+    if let Some(path) = arg_str(params, &["projectPath"])
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        return Some(path.to_string());
+    }
+    workspace_root(state).await
 }
 
 /// `extensions/commands/run`: one registered extension command, in the active
@@ -1767,39 +1810,6 @@ async fn agent_prompt(app: &AppHandle, state: &std::sync::Arc<AppState>, params:
     prompt["content"] = json!(content);
     prompt["attachments"] = json!(sidecar_attachments);
     prompt["userMessageId"] = json!(user_message_id);
-    // Repo Wiki brief is scoped to the session's project. Look it up by
-    // projectPath rather than a process-global slot, so project A's digest can
-    // never be injected into project B. An explicit reset drops the old value
-    // before a freshly supplied brief is applied (plan §8.4).
-    let project = prompt
-        .get("projectPath")
-        .and_then(Value::as_str)
-        .or_else(|| params.get("projectPath").and_then(Value::as_str))
-        .unwrap_or("")
-        .to_string();
-    let reset = params
-        .get("workspaceBriefReset")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if reset {
-        crate::pigo_bin::clear_brief(&project);
-    }
-    let supplied = params
-        .get("workspaceBrief")
-        .and_then(Value::as_str)
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| value.to_string());
-    let brief = match supplied {
-        Some(value) => {
-            if reset {
-                crate::pigo_bin::set_brief(&[project.clone()], value.clone());
-            }
-            value
-        }
-        None => crate::pigo_bin::cached_brief_for(&project),
-    };
-    prompt["workspaceBrief"] = json!(brief);
-    prompt["workspaceBriefReset"] = json!(reset);
     if let Some(session_message_id) = params.get("sessionMessageId") {
         prompt["sessionMessage"] = session_message_id.clone();
     }

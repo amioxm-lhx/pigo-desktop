@@ -83,6 +83,33 @@ export type McpServerView = McpServerRecord & {
 };
 
 /**
+ * State of the external AOCI cognition index for the open project.
+ *
+ * AOCI-CODE is a source-available tool the user installs themselves; pigo only
+ * discovers it, registers its MCP server for projects that carry `aoci.txt`,
+ * and opens its panel. `detail` explains the first thing that is missing.
+ */
+export type AociStatus = {
+  /** The binary was found on PATH, an install directory, or the env override. */
+  installed: boolean;
+  bin?: string;
+  /** Path saved in Settings → Agent → Cognition index; empty means auto-detect. */
+  configuredPath: string;
+  /** Which of the four lookups produced `bin`; `none` when nothing resolved. */
+  source: "settings" | "env" | "path" | "none";
+  /** Whatever `aoci version` printed, for diagnostics. */
+  version?: string;
+  /** The reported version meets the documented floor. */
+  versionOk: boolean;
+  projectPath?: string;
+  /** `<project>/aoci.txt` exists, i.e. the project was initialized. */
+  projectEnabled: boolean;
+  /** The project-scoped MCP record pigo owns is in place. */
+  registered: boolean;
+  detail?: string;
+};
+
+/**
  * A skill document the user owns, stored under `~/.agents/skills` or a
  * project's `.agents/skills` directory.
  *

@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod aoci;
 mod boot;
 mod browser;
 mod catalog;
@@ -25,7 +26,6 @@ mod model_config_import;
 mod models;
 mod native;
 mod oauth;
-mod pigo_bin;
 mod plugin_bridge;
 mod plugin_host;
 mod plugin_scaffold;
@@ -106,7 +106,7 @@ fn main() {
         .map(Arc::new);
     // One MCP runtime holds both user-owned servers and plugin-declared ones;
     // the plugin host prunes its entries when a plugin unloads.
-    let mcp = mcp::new_runtime();
+    let mcp = mcp::new_runtime(data_dir.clone());
     let plugins = std::sync::Arc::new(plugin_host::PluginHost::new(
         data_dir.clone(),
         host.clone(),

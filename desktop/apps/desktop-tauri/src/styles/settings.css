@@ -390,6 +390,32 @@
   justify-content: flex-end;
 }
 
+/* Rows that edit a path in place: the field takes the spare width and the
+   actions keep their labels on one line instead of wrapping per character. */
+.settings-row.is-wide-control .settings-row-control {
+  flex: 1 1 auto;
+  max-width: none;
+  justify-content: flex-start;
+}
+
+.aoci-path {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aoci-path .field-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.aoci-path .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .settings-row-control .field-select,
 .settings-row-control .field-input {
   width: 100%;

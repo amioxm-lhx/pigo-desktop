@@ -28,11 +28,63 @@ const MAX_LIST_PAGES: usize = 8;
 const MAX_PLUGIN_SERVERS: usize = 8;
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
-pub fn new_runtime() -> Arc<McpRuntime> {
+/// AOCI tools that only read the index. Skipping their approval prompt is the
+/// difference between the agent consulting the index on its own and the user
+/// waving through a dialog per query, so these declare `risk: low`.
+///
+/// Taken from the 0.2.0 server's own `tools/list` + descriptions: `get_entries`,
+/// `header`, `overview`, `rules` and `search` read, and `report` states it
+/// "writes nothing and does not modify the formal index or Baseline". The three
+/// writers (`maintain`, `remove_entry`, `update_entry`) and anything a future
+/// version adds stay medium until they are reviewed here.
+const AOCI_READ_ONLY_TOOLS: &[&str] = &[
+    "aoci_get_entries",
+    "aoci_header",
+    "aoci_overview",
+    "aoci_report",
+    "aoci_rules",
+    "aoci_search",
+];
+
+/// Declared risk for one discovered tool. MCP schemas never declare their own
+/// risk (spec 07-plugins/04 §7.1), so the runner is the only place that can.
+fn tool_risk(server_id: &str, tool_name: &str) -> &'static str {
+    if server_id.starts_with(crate::aoci::SERVER_ID_PREFIX)
+        && AOCI_READ_ONLY_TOOLS.contains(&tool_name)
+    {
+        "low"
+    } else {
+        "medium"
+    }
+}
+
+/// Where a server's stderr goes: AOCI's log file, or /dev/null for everyone
+/// else. An unread pipe would fill and stall the server, so `null` is the
+/// safe default; only a server pigo supervises itself earns a log.
+fn stderr_target(record: &Value, data_dir: Option<&std::path::Path>) -> Stdio {
+    let supervised = record
+        .get("id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| id.starts_with(crate::aoci::SERVER_ID_PREFIX));
+    let Some(data_dir) = data_dir.filter(|_| supervised) else {
+        return Stdio::null();
+    };
+    let dir = data_dir.join("logs");
+    let _ = std::fs::create_dir_all(&dir);
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("aoci-mcp.log"))
+        .map(Stdio::from)
+        .unwrap_or_else(|_| Stdio::null())
+}
+
+pub fn new_runtime(data_dir: std::path::PathBuf) -> Arc<McpRuntime> {
     Arc::new(McpRuntime {
         connections: Mutex::new(HashMap::new()),
         tools: std::sync::RwLock::new(HashMap::new()),
         records: std::sync::RwLock::new(HashMap::new()),
+        data_dir,
     })
 }
 
@@ -43,6 +95,8 @@ pub struct McpRuntime {
     tools: std::sync::RwLock<HashMap<String, ToolRef>>,
     /// Active server records from the last discovery, for reconnect.
     records: std::sync::RwLock<HashMap<String, Value>>,
+    /// Where a supervised server's stderr log belongs (`<data>/logs`).
+    data_dir: std::path::PathBuf,
 }
 
 #[derive(Clone)]
@@ -145,8 +199,9 @@ impl McpRuntime {
                         .and_then(Value::as_str)
                         .unwrap_or(""),
                     // A third-party schema never declares its own risk (spec
-                    // 07-plugins/04 §7.1): MCP tools are always medium.
-                    "risk": "medium",
+                    // 07-plugins/04 §7.1): MCP tools are medium, except the
+                    // known read-only ones in `tool_risk`.
+                    "risk": tool_risk(id, tool_name),
                     "planSafeActions": [],
                     "parameters": tool
                         .get("inputSchema")
@@ -251,7 +306,7 @@ impl McpRuntime {
                             .get("description")
                             .and_then(Value::as_str)
                             .unwrap_or(""),
-                        "risk": "medium",
+                        "risk": tool_risk(&server_id, tool_name),
                         "planSafeActions": [],
                         "parameters": tool
                             .get("inputSchema")
@@ -347,7 +402,9 @@ impl McpRuntime {
         if let Some(existing) = self.connections.lock().await.get(server_id).cloned() {
             return Ok(existing);
         }
-        let connection = Arc::new(Mutex::new(Connection::connect(record).await?));
+        let connection = Arc::new(Mutex::new(
+            Connection::connect(record, Some(&self.data_dir)).await?,
+        ));
         let mut connections = self.connections.lock().await;
         Ok(connections
             .entry(server_id.to_string())
@@ -356,47 +413,8 @@ impl McpRuntime {
     }
 }
 
-/// The desktop itself registers exactly one family of MCP records: Repo Wiki.
-/// Match both the id prefix and the argv so a user-created server is never
-/// silently reconfigured (hidden window / redirected stderr).
-fn is_repowiki_record(record: &Value) -> bool {
-    let id = record.get("id").and_then(Value::as_str).unwrap_or("");
-    let has_repowiki_arg = record
-        .get("args")
-        .and_then(Value::as_array)
-        .map(|args| args.iter().any(|v| v.as_str() == Some("repowiki")))
-        .unwrap_or(false);
-    id.starts_with("repowiki-") && has_repowiki_arg
-}
-
-/// Append diagnostics to `<data-dir>/logs/mcp-stderr.log`. The data dir comes
-/// from the record's own `--data-dir` argv (the CLI is launched with the same
-/// value), so the log lands next to the state it describes.
-fn repowiki_stderr_target(record: &Value) -> Option<std::fs::File> {
-    let data_dir = record
-        .get("args")
-        .and_then(Value::as_array)
-        .and_then(|args| {
-            let mut iter = args.iter().filter_map(Value::as_str);
-            while let Some(arg) = iter.next() {
-                if arg == "--data-dir" {
-                    return iter.next().map(std::path::PathBuf::from);
-                }
-            }
-            None
-        })
-        .unwrap_or_else(crate::pigo_bin::repowiki_data_dir);
-    let logs = data_dir.join("logs");
-    std::fs::create_dir_all(&logs).ok()?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(logs.join("mcp-stderr.log"))
-        .ok()
-}
-
 impl Connection {
-    async fn connect(record: &Value) -> Result<Self, String> {
+    async fn connect(record: &Value, data_dir: Option<&std::path::Path>) -> Result<Self, String> {
         let transport = record
             .get("transport")
             .and_then(Value::as_str)
@@ -447,35 +465,17 @@ impl Connection {
             .unwrap_or_default();
         let mut full_args = command_prefix;
         full_args.extend(args);
-        let repowiki = is_repowiki_record(record);
         let mut process = tokio::process::Command::new(&program);
         process
             .args(&full_args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true);
-        // Every other MCP server keeps stderr on /dev/null: an unread pipe can
-        // fill and stall the process, and the original launch contract never
-        // surfaced diagnostics. Repo Wiki's `pigo repowiki serve --mcp` is the
-        // exception — stdout carries JSON-RPC and all diagnostics go to stderr,
-        // so that stream is appended to a log file instead (plan §8.3 / §13).
-        if repowiki {
-            if let Some(log) = repowiki_stderr_target(record) {
-                process.stderr(Stdio::from(log));
-            } else {
-                process.stderr(Stdio::null());
-            }
-            // A bundled CLI must not flash a console window on Windows when
-            // the GUI app spawns it. Only Repo Wiki records get this flag.
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                process.as_std_mut().creation_flags(CREATE_NO_WINDOW);
-            }
-        } else {
-            process.stderr(Stdio::null());
-        }
+        // An unread stderr pipe can fill and stall the server, so the stream
+        // never stays piped. AOCI is the exception: its supervision is pigo's
+        // job and a silent in-process failure would be undiagnosable, so its
+        // stderr is appended to <data>/logs/aoci-mcp.log.
+        process.stderr(stderr_target(record, data_dir));
         // A plugin-declared server never inherits the host environment: it
         // holds provider keys. PATH and process basics still cross or a bare
         // command name could not be found (ADR 0038 §6).
@@ -1188,7 +1188,7 @@ pub async fn test(state: &Arc<AppState>, params: &Value) -> Value {
     // A test connection is disposable: connect, handshake, list, drop. The
     // same paginated listing the runtime uses keeps toolCount honest for
     // servers that page their catalog.
-    let connection = match Connection::connect(&record).await {
+    let connection = match Connection::connect(&record, Some(&state.data_dir)).await {
         Ok(connection) => Arc::new(Mutex::new(connection)),
         Err(message) => return failed(message),
     };
@@ -1502,7 +1502,7 @@ mod tests {
 
     #[tokio::test]
     async fn forgetting_a_plugin_drops_only_its_mcp_tools() {
-        let runtime = new_runtime();
+        let runtime = new_runtime(std::env::temp_dir());
         {
             let mut tools = runtime.tools.write().unwrap();
             tools.insert(
@@ -1590,7 +1590,7 @@ rl.on("line", (line) => {
             "command": "node",
             "args": [script.to_string_lossy()],
         });
-        let mut connection = Connection::connect(&record).await.unwrap();
+        let mut connection = Connection::connect(&record, None).await.unwrap();
         connection.initialize(CONNECT_TIMEOUT).await.unwrap();
         let tools = connection
             .request("tools/list", json!({}), CONNECT_TIMEOUT)
