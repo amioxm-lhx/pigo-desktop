@@ -4,25 +4,28 @@ import (
 	"encoding/json"
 	"sort"
 	"testing"
+
+	"github.com/smallnest/pigo/internal/contractspec"
 )
 
-// hostCompactionKeys is the field set of `CompactionRecord` in
-// crates/host-core/src/transcripts.rs, which `session.appendCompaction` takes and
-// `session.get` returns. The sidecar mirrors that struct by hand (audit R5), so
-// a renamed or added field has to show up here as an intentional edit instead of
-// drifting into a silently ignored payload.
-var hostCompactionKeys = []string{
-	"createdAt",
-	"details",
-	"firstKeptMessageId",
-	"id",
-	"modelId",
-	"providerId",
-	"retainedTail",
-	"summary",
-	"throughMessageId",
-	"tokensBefore",
-	"usage",
+// compactionContract mirrors contracts/compaction-record.json: the field set of
+// `CompactionRecord` in crates/host-core/src/transcripts.rs, which
+// `session.appendCompaction` takes and `session.get` returns. The sidecar mirrors
+// that struct by hand (audit R5), so a renamed or added field has to show up here
+// as an intentional edit instead of drifting into a silently ignored payload.
+// host-core asserts its own struct against the same file.
+type compactionContract struct {
+	Fields   []string `json:"fields"`
+	HostOnly []string `json:"hostOnly"`
+}
+
+func loadCompactionContract(t *testing.T) compactionContract {
+	t.Helper()
+	var contract compactionContract
+	if err := json.Unmarshal(contractspec.MustLoad(t, "compaction-record.json"), &contract); err != nil {
+		t.Fatalf("contracts/compaction-record.json: %v", err)
+	}
+	return contract
 }
 
 // TestCompactionRecordContract pins the write side: every key host-core would
@@ -56,13 +59,19 @@ func TestCompactionRecordContract(t *testing.T) {
 	}
 	sort.Strings(got)
 
-	want := make([]string, 0, len(hostCompactionKeys))
-	for _, key := range hostCompactionKeys {
-		if key == "usage" {
+	contract := loadCompactionContract(t)
+	hostOnly := make(map[string]bool, len(contract.HostOnly))
+	for _, key := range contract.HostOnly {
+		hostOnly[key] = true
+	}
+	want := make([]string, 0, len(contract.Fields))
+	for _, key := range contract.Fields {
+		if hostOnly[key] {
 			continue
 		}
 		want = append(want, key)
 	}
+	sort.Strings(want)
 	if len(got) != len(want) {
 		t.Fatalf("compaction payload keys = %v, want %v", got, want)
 	}
