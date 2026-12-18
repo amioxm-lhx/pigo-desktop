@@ -793,20 +793,24 @@ pub async fn route(
             ok(crate::aoci::status(state, project.as_deref()).await)
         }
         // `recheck` drops the cached `aoci --version`, so the dialog can report
-        // an upgrade without asking the user to restart the app.
+        // an upgrade without asking the user to restart the app. Renderer
+        // callers get the full `status` view afterwards: `aoci::sync` itself
+        // stays cheap because the launch path calls it on every prompt and must
+        // not spend a second child process on index facts nobody reads there.
         "pi-desktop/aoci/sync" => {
             let project = aoci_project(state, &params).await;
             let recheck = params
                 .get("recheck")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            ok(crate::aoci::sync(state, project.as_deref(), recheck).await)
+            crate::aoci::sync(state, project.as_deref(), recheck).await;
+            ok(crate::aoci::status(state, project.as_deref()).await)
         }
         "pi-desktop/aoci/setPath" => {
             let path = arg_str(&params, &["path"]).unwrap_or("").to_string();
             let project = aoci_project(state, &params).await;
             match crate::aoci::set_path(state, &path, project.as_deref()).await {
-                Ok(status) => ok(status),
+                Ok(_) => ok(crate::aoci::status(state, project.as_deref()).await),
                 Err(message) => err("INVALID_ARGUMENT", message),
             }
         }

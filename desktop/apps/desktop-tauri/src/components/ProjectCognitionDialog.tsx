@@ -281,6 +281,85 @@ export function ProjectCognitionDialog({
                   </div>
                 </SettingsRow>
 
+                {status.index ? (
+                  <>
+                    <SettingsRow
+                      wide
+                      title={t("settings.aoci.indexFactsLabel")}
+                      description={t("settings.aoci.indexFactsHint")}
+                    >
+                      <div className="aoci-facts">
+                        <span className="agent-capability-badge">
+                          {t("settings.aoci.entries", {
+                            count: status.index.entries,
+                          })}
+                        </span>
+                        <span
+                          className={cx(
+                            "agent-capability-badge",
+                            status.index.baselineExists ? "is-quiet" : "is-connecting",
+                          )}
+                          title={status.index.baselineUpdated ?? ""}
+                        >
+                          {status.index.baselineExists
+                            ? t("settings.aoci.baselinePresent", {
+                                count: status.index.baselineFiles,
+                              })
+                            : t("settings.aoci.baselineMissing")}
+                        </span>
+                        {status.index.pending.missing > 0 ? (
+                          <span className="agent-capability-badge is-connecting">
+                            {t("settings.aoci.pendingMissing", {
+                              count: status.index.pending.missing,
+                            })}
+                          </span>
+                        ) : null}
+                        {status.index.pending.stale > 0 ? (
+                          <span className="agent-capability-badge is-connecting">
+                            {t("settings.aoci.pendingStale", {
+                              count: status.index.pending.stale,
+                            })}
+                          </span>
+                        ) : null}
+                        {status.index.pending.orphan > 0 ? (
+                          <span className="agent-capability-badge is-connecting">
+                            {t("settings.aoci.pendingOrphan", {
+                              count: status.index.pending.orphan,
+                            })}
+                          </span>
+                        ) : null}
+                        {status.index.aligned !== undefined ? (
+                          <span
+                            className={cx(
+                              "agent-capability-badge is-status",
+                              status.index.aligned ? "is-ready" : "is-connecting",
+                            )}
+                          >
+                            <span
+                              className="agent-capability-status-dot"
+                              aria-hidden="true"
+                            />
+                            {status.index.aligned
+                              ? t("settings.aoci.aligned")
+                              : t("settings.aoci.notAligned")}
+                          </span>
+                        ) : null}
+                      </div>
+                    </SettingsRow>
+
+                    {status.index.nextAction ? (
+                      <SettingsRow wide title={t("settings.aoci.nextActionLabel")}>
+                        <code
+                          className="im-channel-code"
+                          title={status.index.nextAction}
+                        >
+                          {status.index.nextAction}
+                        </code>
+                      </SettingsRow>
+                    ) : null}
+                  </>
+                ) : null}
+
                 <SettingsRow
                   title={t("settings.aoci.recordLabel")}
                   description={t("settings.aoci.toolsHint")}

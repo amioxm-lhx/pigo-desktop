@@ -746,6 +746,17 @@ export const de = {
       toolsHint:
         "Nur-Lese-Werkzeuge (aoci_rules, aoci_overview) überspringen die Freigabe; schreibende fragen weiterhin.",
       recheck: "Erneut prüfen",
+      indexFactsLabel: "Index-Fakten",
+      indexFactsHint: "Gemeldet von aoci status; pigo leitet sie nicht ab.",
+      entries: "{{count}} Einträge",
+      baselinePresent: "Basislinie: {{count}} Dateien",
+      baselineMissing: "Keine Basislinie",
+      pendingMissing: "Fehlend {{count}}",
+      pendingStale: "Veraltet {{count}}",
+      pendingOrphan: "Verwaist {{count}}",
+      aligned: "Ausgerichtet",
+      notAligned: "Nicht ausgerichtet",
+      nextActionLabel: "Nächster Schritt (Empfehlung)",
       openPanel: "Panel öffnen",
       saved: "AOCI-Einstellungen gespeichert"
     },

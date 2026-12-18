@@ -43,9 +43,13 @@ const CONFIG_FILE: &str = "aoci.json";
 /// Version floor from the integration contract: `aoci version` must report
 /// 0.2.0 or newer.
 const MIN_VERSION: (u64, u64, u64) = (0, 2, 0);
-const INSTALL_HINT: &str = "AOCI-CODE is not installed. Install it from https://github.com/aoci-spec/aoci-code, then pick its binary from the project menu → Cognition index.";
+const INSTALL_HINT: &str = "AOCI-CODE is not installed. Install it from https://github.com/aoci-spec/aoci-code, then pick its binary from Settings → Agent → Cognition index.";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const PANEL_TIMEOUT: Duration = Duration::from_secs(25);
+/// `aoci status` reads the index and the governance facts; it never hashes the
+/// whole tree (that is `--deep`, and `--deep` is a Legacy-layout command), so a
+/// normal answer costs a second on a large repository.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What the settings page persists. Only the path is a user decision; every
 /// other value is derived and therefore never stored.
@@ -67,6 +71,75 @@ struct Probe {
     project_enabled: bool,
     registered: bool,
     detail: Option<String>,
+    /// Filled by `status` only. `sync` runs on every prompt second-hand and
+    /// must not pay for a second child process just to look richer.
+    index: Option<IndexState>,
+}
+
+/// The index's own facts, taken from `aoci status --json`. We never derive
+/// them from the filesystem: the official tooling owns what "aligned",
+/// "missing" and "next action" mean, and re-deriving them here would drift.
+#[derive(Clone, Debug, Default)]
+struct IndexState {
+    entries: u64,
+    baseline_exists: bool,
+    baseline_files: u64,
+    baseline_updated: Option<String>,
+    aligned: Option<bool>,
+    next_action: Option<String>,
+    missing: u64,
+    stale: u64,
+    orphan: u64,
+    unbaselined: u64,
+    /// `code` / `meta` / `database` → `present` / `absent` / …
+    volumes: Value,
+}
+
+impl IndexState {
+    fn from_status(value: &Value) -> Self {
+        let count = |source: Option<&Value>| source.and_then(Value::as_u64).unwrap_or(0);
+        let governance = value.get("governance");
+        let field = |key: &str| governance.and_then(|facts| facts.get(key));
+        Self {
+            entries: count(value.get("index_entries")),
+            baseline_exists: value
+                .get("baseline_exists")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            baseline_files: count(value.get("baseline_files")),
+            baseline_updated: value
+                .get("baseline_updated")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            aligned: field("aligned").and_then(Value::as_bool),
+            next_action: field("next_action")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            missing: count(field("missing")),
+            stale: count(field("stale")),
+            orphan: count(field("orphan")),
+            unbaselined: count(field("unbaselined")),
+            volumes: value.get("volume_states").cloned().unwrap_or(Value::Null),
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "entries": self.entries,
+            "baselineExists": self.baseline_exists,
+            "baselineFiles": self.baseline_files,
+            "baselineUpdated": self.baseline_updated,
+            "aligned": self.aligned,
+            "nextAction": self.next_action,
+            "pending": {
+                "missing": self.missing,
+                "stale": self.stale,
+                "orphan": self.orphan,
+                "unbaselined": self.unbaselined,
+            },
+            "volumes": self.volumes,
+        })
+    }
 }
 
 impl Probe {
@@ -82,6 +155,7 @@ impl Probe {
             "projectEnabled": self.project_enabled,
             "registered": self.registered,
             "detail": self.detail,
+            "index": self.index.as_ref().map(IndexState::to_json),
         })
     }
 }
@@ -93,8 +167,29 @@ pub async fn status(state: &Arc<AppState>, project_path: Option<&str>) -> Value 
     let mut probe = probe(state, project_path).await;
     if let Some(root) = project_path {
         probe.registered = project_record(state, root).await.is_some();
+        // Only the index-owning project has anything to ask about, and only a
+        // usable binary can answer. A failure stays quiet: the install state
+        // above already explains what is missing.
+        if probe.project_enabled {
+            if let Some(bin) = probe.bin.clone() {
+                probe.index = index_state(&bin, root).await;
+            }
+        }
     }
     probe.to_json()
+}
+
+/// `aoci status --json` is the single source of truth for entry counts,
+/// baseline state and the machine's own next action. It exits non-zero when
+/// the index is not aligned, which is a state and not a failure, so the JSON
+/// body decides — not the exit code.
+async fn index_state(bin: &Path, root: &str) -> Option<IndexState> {
+    let output = run(bin, &["--repo", root, "status", "--json"], STATUS_TIMEOUT)
+        .await
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: Value = serde_json::from_str(stdout.trim()).ok()?;
+    Some(IndexState::from_status(&value))
 }
 
 /// Register or withdraw the project's AOCI MCP server so the next prompt
@@ -388,6 +483,7 @@ async fn probe(state: &Arc<AppState>, project_path: Option<&str>) -> Probe {
         project_enabled,
         registered: false,
         detail,
+        index: None,
     }
 }
 
@@ -577,8 +673,60 @@ fn http_url_in(value: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{discover, expand_home, extract_url, parse_semver, record_matches, MIN_VERSION};
+    use super::{
+        discover, expand_home, extract_url, parse_semver, record_matches, IndexState, MIN_VERSION,
+    };
     use serde_json::json;
+
+    #[test]
+    fn reads_index_facts_from_the_official_status_shape() {
+        // Trimmed to the fields we consume; the real command adds more.
+        let value = json!({
+            "index_entries": 42,
+            "baseline_exists": true,
+            "baseline_files": 7,
+            "baseline_updated": "2026-12-18T13:15:48Z",
+            "volume_states": { "code": "present", "database": "absent", "meta": "present" },
+            "governance": {
+                "result": "authoring_required",
+                "aligned": false,
+                "next_action": "call_no_argument_aoci_maintain_for_current_machine_batch",
+                "missing": 4,
+                "stale": 1,
+                "orphan": 0,
+                "unbaselined": 2
+            }
+        });
+        let state = IndexState::from_status(&value);
+        assert_eq!(state.entries, 42);
+        assert!(state.baseline_exists);
+        assert_eq!(state.baseline_files, 7);
+        assert_eq!(state.aligned, Some(false));
+        assert_eq!(
+            state.next_action.as_deref(),
+            Some("call_no_argument_aoci_maintain_for_current_machine_batch")
+        );
+        assert_eq!(
+            (state.missing, state.stale, state.orphan, state.unbaselined),
+            (4, 1, 0, 2)
+        );
+        assert_eq!(state.volumes["database"], "absent");
+
+        let shape = state.to_json();
+        assert_eq!(shape["pending"]["missing"], 4);
+        assert_eq!(shape["baselineFiles"], 7);
+    }
+
+    #[test]
+    fn a_skeleton_without_a_baseline_stays_representable() {
+        let value = json!({ "index_entries": 0, "baseline_exists": false });
+        let state = IndexState::from_status(&value);
+        assert_eq!(state.entries, 0);
+        assert!(!state.baseline_exists);
+        assert_eq!(state.aligned, None);
+        assert_eq!(state.next_action, None);
+        assert_eq!(state.missing, 0);
+    }
 
     #[test]
     fn parses_the_official_version_line() {

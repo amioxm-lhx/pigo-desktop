@@ -416,6 +416,26 @@
   white-space: nowrap;
 }
 
+/* Index facts come from `aoci status --json`: a row of chips rather than a
+   form, because none of them is editable here. */
+.aoci-facts {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.aoci-facts .agent-capability-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.aoci-facts .agent-capability-badge.is-quiet {
+  background: var(--ds-tile-deep);
+  color: var(--ds-text-muted);
+}
+
 .settings-row-control .field-select,
 .settings-row-control .field-input {
   width: 100%;

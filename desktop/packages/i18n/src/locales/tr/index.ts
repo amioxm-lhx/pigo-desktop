@@ -746,6 +746,17 @@ export const tr = {
       toolsHint:
         "Salt okunur araçlar (aoci_rules, aoci_overview) onay istemez; yazan araçlar yine sorar.",
       recheck: "Yeniden denetle",
+      indexFactsLabel: "Dizin bilgileri",
+      indexFactsHint: "aoci status tarafından bildirilir; pigo bunları türetmez.",
+      entries: "{{count}} kayıt",
+      baselinePresent: "Taban: {{count}} dosya",
+      baselineMissing: "Taban yok",
+      pendingMissing: "Eksik {{count}}",
+      pendingStale: "Eskimiş {{count}}",
+      pendingOrphan: "Sahipsiz {{count}}",
+      aligned: "Hizalı",
+      notAligned: "Hizalı değil",
+      nextActionLabel: "Sonraki adım (öneri)",
       openPanel: "Paneli aç",
       saved: "AOCI ayarları kaydedildi"
     },

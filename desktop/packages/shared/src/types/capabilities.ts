@@ -89,6 +89,30 @@ export type McpServerView = McpServerRecord & {
  * discovers it, registers its MCP server for projects that carry `aoci.txt`,
  * and opens its panel. `detail` explains the first thing that is missing.
  */
+/**
+ * The index's own facts, from `aoci status --json`. Present only when the
+ * project has an index and a usable binary; pigo never derives these itself.
+ */
+export type AociIndexState = {
+  /** Indexed objects (one Entry per file or table). */
+  entries: number;
+  baselineExists: boolean;
+  baselineFiles: number;
+  baselineUpdated?: string;
+  /** `undefined` when the machine did not state it. */
+  aligned?: boolean;
+  /** The machine's own next step, shown as advice rather than parsed. */
+  nextAction?: string;
+  pending: {
+    missing: number;
+    stale: number;
+    orphan: number;
+    unbaselined: number;
+  };
+  /** Volume id (`code` / `meta` / `database`) → `present` / `absent` / … */
+  volumes?: Record<string, string>;
+};
+
 export type AociStatus = {
   /** The binary was found on PATH, an install directory, or the env override. */
   installed: boolean;
@@ -97,7 +121,7 @@ export type AociStatus = {
   configuredPath: string;
   /** Which of the four lookups produced `bin`; `none` when nothing resolved. */
   source: "settings" | "env" | "path" | "none";
-  /** Whatever `aoci version` printed, for diagnostics. */
+  /** Whatever `aoci --version` printed, for diagnostics. */
   version?: string;
   /** The reported version meets the documented floor. */
   versionOk: boolean;
@@ -107,6 +131,8 @@ export type AociStatus = {
   /** The project-scoped MCP record pigo owns is in place. */
   registered: boolean;
   detail?: string;
+  /** Absent on `sync` (the prompt path must stay cheap) and before `init`. */
+  index?: AociIndexState;
 };
 
 /**

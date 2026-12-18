@@ -744,6 +744,17 @@ export const en = {
       toolsHint:
         "Read-only tools (aoci_rules, aoci_overview) skip approval; writing tools still ask.",
       recheck: "Check again",
+      indexFactsLabel: "Index facts",
+      indexFactsHint: "Reported by aoci status; pigo does not derive them.",
+      entries: "{{count}} entries",
+      baselinePresent: "Baseline: {{count}} files",
+      baselineMissing: "No baseline",
+      pendingMissing: "Missing {{count}}",
+      pendingStale: "Stale {{count}}",
+      pendingOrphan: "Orphan {{count}}",
+      aligned: "Aligned",
+      notAligned: "Not aligned",
+      nextActionLabel: "Next step (machine advice)",
       openPanel: "Open panel",
       saved: "AOCI settings saved"
     },

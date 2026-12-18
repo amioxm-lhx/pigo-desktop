@@ -746,6 +746,17 @@ export const es = {
       toolsHint:
         "Las herramientas de solo lectura (aoci_rules, aoci_overview) no piden autorización; las de escritura siguen pidiéndola.",
       recheck: "Comprobar de nuevo",
+      indexFactsLabel: "Datos del índice",
+      indexFactsHint: "Los informa aoci status; pigo no los deduce.",
+      entries: "{{count}} entradas",
+      baselinePresent: "Línea base: {{count}} archivos",
+      baselineMissing: "Sin línea base",
+      pendingMissing: "Faltan {{count}}",
+      pendingStale: "Obsoletas {{count}}",
+      pendingOrphan: "Huérfanas {{count}}",
+      aligned: "Alineado",
+      notAligned: "No alineado",
+      nextActionLabel: "Siguiente paso (sugerencia)",
       openPanel: "Abrir panel",
       saved: "Ajustes de AOCI guardados"
     },
