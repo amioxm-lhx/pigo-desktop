@@ -436,6 +436,10 @@
   color: var(--ds-text-muted);
 }
 
+.settings-row-desc.is-error {
+  color: var(--ds-error);
+}
+
 .aoci-actions {
   display: flex;
   flex: 1 1 auto;
