@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import type { AociStatus } from "@pi-desktop/shared";
+import type {
+  AociInitializeResult,
+  AociStatus,
+  AociVerifyResult,
+} from "@pi-desktop/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import { Button, Input, TooltipButton, cx } from "./ui";
 import { IconClose } from "./icons";
+import { CognitionRunResult } from "./CognitionRunResult";
 import { SettingsCard, SettingsRow } from "../features/settings/primitives";
 
-type Busy = null | "save" | "pick" | "sync" | "open";
+type Busy = null | "save" | "pick" | "sync" | "open" | "init" | "verify";
+
+/** The last CLI run, so the dialog can show its steps and findings. */
+type Run =
+  | { kind: "initialize"; result: AociInitializeResult }
+  | { kind: "verify"; result: AociVerifyResult }
+  | null;
 
 /** Which chip leads; each maps to one concrete next step. */
 type Phase = "ready" | "uninstalled" | "oldVersion" | "noIndex";
@@ -39,13 +50,14 @@ export function ProjectCognitionDialog({
   projectName: string;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const showToast = useAppStore((state) => state.showToast);
   const [status, setStatus] = useState<AociStatus | null>(null);
   const [draft, setDraft] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
+  const [run, setRun] = useState<Run>(null);
 
   const apply = useCallback((next: AociStatus) => {
     setStatus(next);
@@ -122,6 +134,46 @@ export function ProjectCognitionDialog({
     setError(null);
     try {
       await api.openAociPanel(projectPath);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // The index text is written in the project's locale and lives in Git, so the
+  // interface language is the closest honest default for a first `init`.
+  const indexLocale = i18n.language?.toLowerCase().startsWith("zh")
+    ? "zh-CN"
+    : "en-US";
+
+  /** The CLI half: skeleton and baseline. Entries are the model's job. */
+  const initialize = async () => {
+    if (busy) return;
+    setBusy("init");
+    setError(null);
+    try {
+      const result = await api.initializeAoci(projectPath, indexLocale);
+      setRun({ kind: "initialize", result });
+      apply(result.status);
+      if (result.blocked === "baseline") {
+        setError(t("settings.aoci.blockedBaseline"));
+      }
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const verify = async () => {
+    if (busy) return;
+    setBusy("verify");
+    setError(null);
+    try {
+      const result = await api.verifyAoci(projectPath);
+      setRun({ kind: "verify", result });
+      apply(result.status);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -208,6 +260,63 @@ export function ProjectCognitionDialog({
                     </Button>
                   </span>
                 </div>
+
+                <SettingsRow
+                  wide
+                  title={t("settings.aoci.generateTitle")}
+                  description={t("settings.aoci.generateHint")}
+                >
+                  <div className="aoci-actions">
+                    <Button
+                      variant="primary"
+                      disabled={
+                        busy !== null ||
+                        !status.installed ||
+                        !status.versionOk ||
+                        status.index?.baselineExists === true
+                      }
+                      onClick={() => void initialize()}
+                    >
+                      {busy === "init"
+                        ? t("settings.aoci.initializing")
+                        : t("settings.aoci.initialize")}
+                    </Button>
+                    <Button
+                      disabled={busy !== null || !status.projectEnabled}
+                      onClick={() => void verify()}
+                    >
+                      {busy === "verify"
+                        ? t("settings.aoci.verifying")
+                        : t("settings.aoci.verify")}
+                    </Button>
+                  </div>
+                </SettingsRow>
+
+                {status.index?.baselineExists ? (
+                  <p className="settings-row-desc">
+                    {t("settings.aoci.blockedBaseline")}
+                  </p>
+                ) : null}
+
+                {busy === "init" ? (
+                  <p className="settings-row-desc" role="status" aria-live="polite">
+                    {t("settings.aoci.initializingHint")}
+                  </p>
+                ) : null}
+
+                {run ? (
+                  run.kind === "initialize" ? (
+                    <CognitionRunResult
+                      steps={run.result.steps}
+                      estimate={run.result.estimate}
+                    />
+                  ) : (
+                    <CognitionRunResult
+                      steps={run.result.steps}
+                      findings={run.result.findings}
+                    />
+                  )
+                ) : null}
 
                 <SettingsRow
                   wide

@@ -822,6 +822,24 @@ pub async fn route(
                 Err(message) => err("AOCI_UNAVAILABLE", message),
             }
         }
+        // The CLI half of building an index (`init` + `scan`). An existing
+        // baseline is a business answer (`blocked`), not an error: the dialog
+        // turns it into "update through the conversation instead".
+        "pi-desktop/aoci/initialize" => {
+            let project = aoci_project(state, &params).await;
+            let locale = arg_str(&params, &["locale"]).unwrap_or("");
+            match crate::aoci::initialize(state, project.as_deref(), locale).await {
+                Ok(result) => ok(result),
+                Err(message) => err("AOCI_UNAVAILABLE", message),
+            }
+        }
+        "pi-desktop/aoci/verify" => {
+            let project = aoci_project(state, &params).await;
+            match crate::aoci::verify(state, project.as_deref()).await {
+                Ok(result) => ok(result),
+                Err(message) => err("AOCI_UNAVAILABLE", message),
+            }
+        }
 
         // ── workspace file panel ──────────────────────────────────────────
         "pi-desktop/workspace/diff" => {

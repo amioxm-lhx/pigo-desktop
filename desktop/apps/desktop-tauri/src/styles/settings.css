@@ -436,6 +436,68 @@
   color: var(--ds-text-muted);
 }
 
+.aoci-actions {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+/* `init`/`scan` and `verify`/`check` print the tool's own words; the block is
+   scrollable so a long scope warning cannot push the actions out of reach. */
+.aoci-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aoci-run-step {
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-tile-deep);
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.aoci-run-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aoci-run-verdict {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+  font-size: var(--text-3xs);
+  white-space: nowrap;
+}
+
+.aoci-run-step[data-ok="false"] .aoci-run-verdict {
+  color: var(--ds-error);
+}
+
+.aoci-run-output {
+  margin: 6px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  line-height: var(--leading-compact);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.aoci-run-findings {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-3xs);
+  line-height: var(--leading-compact);
+}
+
 .settings-row-control .field-select,
 .settings-row-control .field-input {
   width: 100%;

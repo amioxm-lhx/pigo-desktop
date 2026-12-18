@@ -135,6 +135,55 @@ export type AociStatus = {
   index?: AociIndexState;
 };
 
+/** One CLI invocation, rendered verbatim so a failure keeps the tool's words. */
+export type AociStep = {
+  name: string;
+  code?: number | null;
+  /** The step's own verdict; `verify`/`check` exit 1 for an unaligned index. */
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+};
+
+/**
+ * What `scan --json` estimates for the model's authoring work. The numbers are
+ * the official ones, not a pigo estimate.
+ */
+export type AociEstimate = {
+  targets?: number;
+  rounds?: number;
+  parallelBatches?: number;
+  parallelRounds?: number;
+  sourceLines?: number;
+  batchLimit?: number;
+};
+
+export type AociInitializeResult = {
+  ok: boolean;
+  /** `baseline`: an existing baseline must be updated through the MCP tools. */
+  blocked?: "baseline";
+  steps: AociStep[];
+  estimate?: AociEstimate;
+  status: AociStatus;
+};
+
+export type AociFinding = {
+  code: string;
+  domain?: string;
+  target?: string;
+};
+
+export type AociVerifyResult = {
+  ok: boolean;
+  structureValid: boolean;
+  aligned: boolean;
+  findings: AociFinding[];
+  nextAction?: string;
+  steps: AociStep[];
+  status: AociStatus;
+};
+
 /**
  * A skill document the user owns, stored under `~/.agents/skills` or a
  * project's `.agents/skills` directory.

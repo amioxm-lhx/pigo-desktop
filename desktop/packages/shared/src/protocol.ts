@@ -233,6 +233,8 @@ export const IPC = {
     aociSetPath: "pi-desktop/aoci/setPath",
     aociPickBinary: "pi-desktop/aoci/pickBinary",
     aociOpenPanel: "pi-desktop/aoci/openPanel",
+    aociInitialize: "pi-desktop/aoci/initialize",
+    aociVerify: "pi-desktop/aoci/verify",
     skillList: "pi-desktop/skill/list",
     skillCreate: "pi-desktop/skill/create",
     skillImport: "pi-desktop/skill/import",
