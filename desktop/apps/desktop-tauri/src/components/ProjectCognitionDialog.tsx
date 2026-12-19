@@ -1,14 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import type { AociStatus } from "@pi-desktop/shared";
+import type {
+  AociInitializeResult,
+  AociStatus,
+  AociVerifyResult,
+} from "@pi-desktop/shared";
 import { api } from "../lib/api";
+import { aociBuildPrompt } from "../lib/aoci-prompt";
 import { useAppStore } from "../stores/app-store";
-import { Button, Input, TooltipButton, cx } from "./ui";
+import { Button, TooltipButton, cx } from "./ui";
 import { IconClose } from "./icons";
+import { CognitionRunResult } from "./CognitionRunResult";
 import { SettingsCard, SettingsRow } from "../features/settings/primitives";
 
-type Busy = null | "save" | "pick" | "sync" | "open";
+type Busy = null | "sync" | "open" | "init" | "verify" | "build";
+
+/** The last CLI run, so the dialog can show its steps and findings. */
+type Run =
+  | { kind: "initialize"; result: AociInitializeResult }
+  | { kind: "verify"; result: AociVerifyResult }
+  | null;
 
 /** Which chip leads; each maps to one concrete next step. */
 type Phase = "ready" | "uninstalled" | "oldVersion" | "noIndex";
@@ -23,12 +35,11 @@ function phaseOf(status: AociStatus): Phase {
 /**
  * Project menu → Cognition index: the per-project entry for AOCI-CODE.
  *
- * The index is a property of one repository (its `aoci.txt` and `.aoci/`
- * live there), so the entry sits on the project row rather than in the app's
- * Settings. AOCI-CODE itself is user-installed tooling: this dialog never
- * installs, downloads or runs `init`/`scan`. It owns the one machine-wide
- * value (where the binary lives) and otherwise reports what the shell would
- * do for this project on the next launch.
+ * The index is a property of one repository (its `aoci.txt` and `.aoci/` live
+ * there), so generating it belongs on the project row. Configuration does not:
+ * the binary path and the index language are machine-wide and live in
+ * Settings → Agent → Cognition index, which this dialog links to instead of
+ * duplicating.
  */
 export function ProjectCognitionDialog({
   projectPath,
@@ -39,18 +50,14 @@ export function ProjectCognitionDialog({
   projectName: string;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
-  const showToast = useAppStore((state) => state.showToast);
+  const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<AociStatus | null>(null);
-  const [draft, setDraft] = useState("");
-  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
+  const [run, setRun] = useState<Run>(null);
 
   const apply = useCallback((next: AociStatus) => {
     setStatus(next);
-    setDraft(next.configuredPath);
-    setDirty(false);
   }, []);
 
   useEffect(() => {
@@ -67,38 +74,6 @@ export function ProjectCognitionDialog({
       cancelled = true;
     };
   }, [apply, projectPath]);
-
-  /** Save the field, or one explicit value (the picker and "auto" both do). */
-  const save = useCallback(
-    async (value?: string) => {
-      if (busy) return;
-      setBusy("save");
-      setError(null);
-      try {
-        apply(await api.setAociPath(value ?? draft, projectPath));
-        showToast(t("settings.aoci.saved"), { variant: "success" });
-      } catch (cause) {
-        setError((cause as Error).message);
-      } finally {
-        setBusy(null);
-      }
-    },
-    [apply, busy, draft, projectPath, showToast, t],
-  );
-
-  const pick = async () => {
-    if (busy) return;
-    setBusy("pick");
-    setError(null);
-    try {
-      const picked = await api.pickAociBinary();
-      if (!picked.canceled && picked.path) await save(picked.path);
-    } catch (cause) {
-      setError((cause as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  };
 
   // Re-probing is a separate action because the version answer is cached per
   // binary path for the process lifetime: after an upgrade the dialog must be
@@ -125,6 +100,69 @@ export function ProjectCognitionDialog({
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
+      setBusy(null);
+    }
+  };
+
+  // The index text is written in the project's locale and lives in Git, so the
+  // interface language is the closest honest default for a first `init`.
+  const indexLocale = i18n.language?.toLowerCase().startsWith("zh")
+    ? "zh-CN"
+    : "en-US";
+
+  /** The CLI half: skeleton and baseline. Entries are the model's job. */
+  const initialize = async () => {
+    if (busy) return;
+    setBusy("init");
+    setError(null);
+    try {
+      const result = await api.initializeAoci(projectPath, indexLocale);
+      setRun({ kind: "initialize", result });
+      apply(result.status);
+      if (result.blocked === "baseline") {
+        setError(t("settings.aoci.blockedBaseline"));
+      }
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const verify = async () => {
+    if (busy) return;
+    setBusy("verify");
+    setError(null);
+    try {
+      const result = await api.verifyAoci(projectPath);
+      setRun({ kind: "verify", result });
+      apply(result.status);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /**
+   * The conversation half. Entries are semantic, so only the model can author
+   * them; a new session is opened with the instruction pre-filled but *not*
+   * sent, so the person still decides when tokens start being spent.
+   */
+  const buildWithAssistant = async () => {
+    if (busy) return;
+    setBusy("build");
+    setError(null);
+    try {
+      await useAppStore.getState().newSession({ projectPath });
+      const sessionId = useAppStore.getState().activeSessionId;
+      if (!sessionId) throw new Error(t("settings.aoci.assistantFailed"));
+      useAppStore
+        .getState()
+        .prefillComposer(sessionId, aociBuildPrompt(i18n.language));
+      onClose();
+    } catch (cause) {
+      setError((cause as Error).message);
       setBusy(null);
     }
   };
@@ -209,51 +247,80 @@ export function ProjectCognitionDialog({
                   </span>
                 </div>
 
+                {phase === "uninstalled" || phase === "oldVersion" ? (
+                  <p className="settings-row-desc">
+                    {t("settings.aoci.settingsHint")}
+                  </p>
+                ) : null}
+
                 <SettingsRow
                   wide
-                  title={t("settings.aoci.binaryLabel")}
-                  description={t("settings.aoci.binaryHint", {
-                    source: t(`settings.aoci.source.${status.source}`),
-                  })}
+                  title={t("settings.aoci.generateTitle")}
+                  description={t("settings.aoci.generateHint")}
                 >
-                  <div className="aoci-path">
-                    <Input
-                      value={draft}
-                      title={draft}
-                      aria-label={t("settings.aoci.binaryLabel")}
-                      placeholder={t("settings.aoci.binaryPlaceholder")}
-                      onChange={(event) => {
-                        setDraft(event.target.value);
-                        setDirty(true);
-                      }}
-                    />
-                    <Button disabled={busy !== null} onClick={() => void pick()}>
-                      {t("settings.aoci.chooseBinary")}
-                    </Button>
+                  <div className="aoci-actions">
                     <Button
                       variant="primary"
-                      disabled={busy !== null || !dirty}
-                      onClick={() => void save()}
+                      disabled={
+                        busy !== null ||
+                        !status.installed ||
+                        !status.versionOk ||
+                        status.index?.baselineExists === true
+                      }
+                      onClick={() => void initialize()}
                     >
-                      {t("common.save")}
+                      {busy === "init"
+                        ? t("settings.aoci.initializing")
+                        : t("settings.aoci.initialize")}
                     </Button>
-                    {status.configuredPath ? (
-                      <Button
-                        variant="ghost"
-                        disabled={busy !== null}
-                        onClick={() => void save("")}
-                      >
-                        {t("settings.aoci.useAuto")}
-                      </Button>
-                    ) : null}
+                    <Button
+                      disabled={busy !== null || !status.projectEnabled}
+                      onClick={() => void verify()}
+                    >
+                      {busy === "verify"
+                        ? t("settings.aoci.verifying")
+                        : t("settings.aoci.verify")}
+                    </Button>
+                    <Button
+                      disabled={busy !== null || !status.projectEnabled}
+                      onClick={() => void buildWithAssistant()}
+                    >
+                      {t("settings.aoci.buildWithAssistant")}
+                    </Button>
                   </div>
                 </SettingsRow>
 
-                <SettingsRow title={t("settings.aoci.versionLabel")}>
-                  <code className="im-channel-code" title={status.version ?? ""}>
-                    {status.version ?? "—"}
-                  </code>
-                </SettingsRow>
+                {status.projectEnabled ? (
+                  <p className="settings-row-desc">
+                    {t("settings.aoci.buildHint")}
+                  </p>
+                ) : null}
+
+                {status.index?.baselineExists ? (
+                  <p className="settings-row-desc">
+                    {t("settings.aoci.blockedBaseline")}
+                  </p>
+                ) : null}
+
+                {busy === "init" ? (
+                  <p className="settings-row-desc" role="status" aria-live="polite">
+                    {t("settings.aoci.initializingHint")}
+                  </p>
+                ) : null}
+
+                {run ? (
+                  run.kind === "initialize" ? (
+                    <CognitionRunResult
+                      steps={run.result.steps}
+                      estimate={run.result.estimate}
+                    />
+                  ) : (
+                    <CognitionRunResult
+                      steps={run.result.steps}
+                      findings={run.result.findings}
+                    />
+                  )
+                ) : null}
 
                 <SettingsRow
                   wide
@@ -280,6 +347,85 @@ export function ProjectCognitionDialog({
                     </span>
                   </div>
                 </SettingsRow>
+
+                {status.index ? (
+                  <>
+                    <SettingsRow
+                      wide
+                      title={t("settings.aoci.indexFactsLabel")}
+                      description={t("settings.aoci.indexFactsHint")}
+                    >
+                      <div className="aoci-facts">
+                        <span className="agent-capability-badge">
+                          {t("settings.aoci.entries", {
+                            count: status.index.entries,
+                          })}
+                        </span>
+                        <span
+                          className={cx(
+                            "agent-capability-badge",
+                            status.index.baselineExists ? "is-quiet" : "is-connecting",
+                          )}
+                          title={status.index.baselineUpdated ?? ""}
+                        >
+                          {status.index.baselineExists
+                            ? t("settings.aoci.baselinePresent", {
+                                count: status.index.baselineFiles,
+                              })
+                            : t("settings.aoci.baselineMissing")}
+                        </span>
+                        {status.index.pending.missing > 0 ? (
+                          <span className="agent-capability-badge is-connecting">
+                            {t("settings.aoci.pendingMissing", {
+                              count: status.index.pending.missing,
+                            })}
+                          </span>
+                        ) : null}
+                        {status.index.pending.stale > 0 ? (
+                          <span className="agent-capability-badge is-connecting">
+                            {t("settings.aoci.pendingStale", {
+                              count: status.index.pending.stale,
+                            })}
+                          </span>
+                        ) : null}
+                        {status.index.pending.orphan > 0 ? (
+                          <span className="agent-capability-badge is-connecting">
+                            {t("settings.aoci.pendingOrphan", {
+                              count: status.index.pending.orphan,
+                            })}
+                          </span>
+                        ) : null}
+                        {status.index.aligned !== undefined ? (
+                          <span
+                            className={cx(
+                              "agent-capability-badge is-status",
+                              status.index.aligned ? "is-ready" : "is-connecting",
+                            )}
+                          >
+                            <span
+                              className="agent-capability-status-dot"
+                              aria-hidden="true"
+                            />
+                            {status.index.aligned
+                              ? t("settings.aoci.aligned")
+                              : t("settings.aoci.notAligned")}
+                          </span>
+                        ) : null}
+                      </div>
+                    </SettingsRow>
+
+                    {status.index.nextAction ? (
+                      <SettingsRow wide title={t("settings.aoci.nextActionLabel")}>
+                        <code
+                          className="im-channel-code"
+                          title={status.index.nextAction}
+                        >
+                          {status.index.nextAction}
+                        </code>
+                      </SettingsRow>
+                    ) : null}
+                  </>
+                ) : null}
 
                 <SettingsRow
                   title={t("settings.aoci.recordLabel")}

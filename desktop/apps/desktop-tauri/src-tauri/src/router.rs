@@ -793,20 +793,24 @@ pub async fn route(
             ok(crate::aoci::status(state, project.as_deref()).await)
         }
         // `recheck` drops the cached `aoci --version`, so the dialog can report
-        // an upgrade without asking the user to restart the app.
+        // an upgrade without asking the user to restart the app. Renderer
+        // callers get the full `status` view afterwards: `aoci::sync` itself
+        // stays cheap because the launch path calls it on every prompt and must
+        // not spend a second child process on index facts nobody reads there.
         "pi-desktop/aoci/sync" => {
             let project = aoci_project(state, &params).await;
             let recheck = params
                 .get("recheck")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            ok(crate::aoci::sync(state, project.as_deref(), recheck).await)
+            crate::aoci::sync(state, project.as_deref(), recheck).await;
+            ok(crate::aoci::status(state, project.as_deref()).await)
         }
         "pi-desktop/aoci/setPath" => {
             let path = arg_str(&params, &["path"]).unwrap_or("").to_string();
             let project = aoci_project(state, &params).await;
             match crate::aoci::set_path(state, &path, project.as_deref()).await {
-                Ok(status) => ok(status),
+                Ok(_) => ok(crate::aoci::status(state, project.as_deref()).await),
                 Err(message) => err("INVALID_ARGUMENT", message),
             }
         }
@@ -816,6 +820,32 @@ pub async fn route(
             match crate::aoci::open_panel(&app, state, project.as_deref()).await {
                 Ok(url) => ok(json!({ "ok": true, "url": url })),
                 Err(message) => err("AOCI_UNAVAILABLE", message),
+            }
+        }
+        // The CLI half of building an index (`init` + `scan`). An existing
+        // baseline is a business answer (`blocked`), not an error: the dialog
+        // turns it into "update through the conversation instead".
+        "pi-desktop/aoci/initialize" => {
+            let project = aoci_project(state, &params).await;
+            let locale = arg_str(&params, &["locale"]).unwrap_or("");
+            match crate::aoci::initialize(state, project.as_deref(), locale).await {
+                Ok(result) => ok(result),
+                Err(message) => err("AOCI_UNAVAILABLE", message),
+            }
+        }
+        "pi-desktop/aoci/verify" => {
+            let project = aoci_project(state, &params).await;
+            match crate::aoci::verify(state, project.as_deref()).await {
+                Ok(result) => ok(result),
+                Err(message) => err("AOCI_UNAVAILABLE", message),
+            }
+        }
+        "pi-desktop/aoci/setLocale" => {
+            let project = aoci_project(state, &params).await;
+            let locale = arg_str(&params, &["locale"]).unwrap_or("");
+            match crate::aoci::set_locale(state, locale, project.as_deref()).await {
+                Ok(result) => ok(result),
+                Err(message) => err("INVALID_ARGUMENT", message),
             }
         }
 

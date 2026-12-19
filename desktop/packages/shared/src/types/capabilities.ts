@@ -89,6 +89,41 @@ export type McpServerView = McpServerRecord & {
  * discovers it, registers its MCP server for projects that carry `aoci.txt`,
  * and opens its panel. `detail` explains the first thing that is missing.
  */
+/**
+ * The index's own facts, from `aoci status --json`. Present only when the
+ * project has an index and a usable binary; pigo never derives these itself.
+ */
+export type AociIndexState = {
+  /** Indexed objects (one Entry per file or table). */
+  entries: number;
+  baselineExists: boolean;
+  baselineFiles: number;
+  baselineUpdated?: string;
+  /** `undefined` when the machine did not state it. */
+  aligned?: boolean;
+  /** The machine's own next step, shown as advice rather than parsed. */
+  nextAction?: string;
+  pending: {
+    missing: number;
+    stale: number;
+    orphan: number;
+    unbaselined: number;
+  };
+  /** Volume id (`code` / `meta` / `database`) → `present` / `absent` / … */
+  volumes?: Record<string, string>;
+};
+
+/** The project-scoped MCP record pigo maintains, as host-core reports it. */
+export type AociRecord = {
+  id: string;
+  label?: string;
+  level?: string;
+  projectPath?: string;
+  command?: string;
+  args?: string[];
+  enabled?: boolean;
+};
+
 export type AociStatus = {
   /** The binary was found on PATH, an install directory, or the env override. */
   installed: boolean;
@@ -97,7 +132,7 @@ export type AociStatus = {
   configuredPath: string;
   /** Which of the four lookups produced `bin`; `none` when nothing resolved. */
   source: "settings" | "env" | "path" | "none";
-  /** Whatever `aoci version` printed, for diagnostics. */
+  /** Whatever `aoci --version` printed, for diagnostics. */
   version?: string;
   /** The reported version meets the documented floor. */
   versionOk: boolean;
@@ -107,6 +142,61 @@ export type AociStatus = {
   /** The project-scoped MCP record pigo owns is in place. */
   registered: boolean;
   detail?: string;
+  /** Stored index language; empty means "follow the interface language". */
+  locale?: string;
+  /** The project-scoped MCP record, for the read-only block in Settings. */
+  record?: AociRecord;
+  /** Absent on `sync` (the prompt path must stay cheap) and before `init`. */
+  index?: AociIndexState;
+};
+
+/** One CLI invocation, rendered verbatim so a failure keeps the tool's words. */
+export type AociStep = {
+  name: string;
+  code?: number | null;
+  /** The step's own verdict; `verify`/`check` exit 1 for an unaligned index. */
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+};
+
+/**
+ * What `scan --json` estimates for the model's authoring work. The numbers are
+ * the official ones, not a pigo estimate.
+ */
+export type AociEstimate = {
+  targets?: number;
+  rounds?: number;
+  parallelBatches?: number;
+  parallelRounds?: number;
+  sourceLines?: number;
+  batchLimit?: number;
+};
+
+export type AociInitializeResult = {
+  ok: boolean;
+  /** `baseline`: an existing baseline must be updated through the MCP tools. */
+  blocked?: "baseline";
+  steps: AociStep[];
+  estimate?: AociEstimate;
+  status: AociStatus;
+};
+
+export type AociFinding = {
+  code: string;
+  domain?: string;
+  target?: string;
+};
+
+export type AociVerifyResult = {
+  ok: boolean;
+  structureValid: boolean;
+  aligned: boolean;
+  findings: AociFinding[];
+  nextAction?: string;
+  steps: AociStep[];
+  status: AociStatus;
 };
 
 /**

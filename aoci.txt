@@ -1,0 +1,7 @@
+#AOCI-ROOT-MANIFEST: 1
+#Format-Version: cognition-volumes/v1
+#Locale: zh-CN
+#Project: pigo-desktop：Go 编写的 CLI 编码 agent（pigo，cmd/ + internal/）与 Tauri 桌面端（Rust host-core + Go sidecar + React 渲染层）同仓；桌面端经 stdio JSON-RPC 复用同一 agent 循环，契约集中在 packages/shared 与 contracts/。
+#Global-Invariants: ① 线协议与共享常量以 packages/shared 与 contracts/ 为单一来源，跨层值必须对等（如 MAX_STDIN_LINE_BYTES、工具字节预算）；② 副作用工具须过项目信任闸门与权限裁决，未信任目录不得静默写入；③ agent 循环不依赖 hooks（由 cli 层装配），跨进程副作用走注入端口；④ 英文是 i18n 与文档的权威源，中文镜像页不得反向成为依据；⑤ 会话写入需持租约，JSONL 与 SQLite 后端共用一致性契约测试。
+#Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
+#Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

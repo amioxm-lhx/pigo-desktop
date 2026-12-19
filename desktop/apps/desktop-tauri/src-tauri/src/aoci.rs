@@ -43,17 +43,33 @@ const CONFIG_FILE: &str = "aoci.json";
 /// Version floor from the integration contract: `aoci version` must report
 /// 0.2.0 or newer.
 const MIN_VERSION: (u64, u64, u64) = (0, 2, 0);
-const INSTALL_HINT: &str = "AOCI-CODE is not installed. Install it from https://github.com/aoci-spec/aoci-code, then pick its binary from the project menu → Cognition index.";
+const INSTALL_HINT: &str = "AOCI-CODE is not installed. Install it from https://github.com/aoci-spec/aoci-code, then pick its binary from Settings → Agent → Cognition index.";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const PANEL_TIMEOUT: Duration = Duration::from_secs(25);
+/// `aoci status` reads the index and the governance facts; it never hashes the
+/// whole tree (that is `--deep`, and `--deep` is a Legacy-layout command), so a
+/// normal answer costs a second on a large repository.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
+/// `init` walks the tree for its scope proposal and `scan` fingerprints every
+/// managed file. Both are seconds on a normal repository and minutes on a huge
+/// one; the panel's own timeout is smaller because it only starts a page.
+const STEP_TIMEOUT: Duration = Duration::from_secs(300);
+/// Step output is shown in the dialog tail; the head of a long log says less
+/// than the end where the failure is.
+const STEP_OUTPUT_LIMIT: usize = 8 * 1024;
+const MAX_FINDINGS: usize = 20;
 
-/// What the settings page persists. Only the path is a user decision; every
-/// other value is derived and therefore never stored.
+/// What the settings page persists. Only the path and the index language are
+/// user decisions; every other value is derived and therefore never stored.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Settings {
     /// Absolute path the user picked. Empty means auto-detect.
     binary_path: String,
+    /// `zh-CN`, `en-US`, or empty to follow the interface language. The index
+    /// text is committed to Git, so the choice belongs to the person rather
+    /// than to a per-session default.
+    locale: String,
 }
 
 /// What `status` reports and `sync` reconciles against.
@@ -67,6 +83,107 @@ struct Probe {
     project_enabled: bool,
     registered: bool,
     detail: Option<String>,
+    /// Stored index language; empty means "follow the interface".
+    locale: String,
+    /// The project record as host-core reports it, for the read-only block in
+    /// Settings. Filled by `status` only.
+    record: Option<Value>,
+    /// Filled by `status` only. `sync` runs on every prompt second-hand and
+    /// must not pay for a second child process just to look richer.
+    index: Option<IndexState>,
+}
+
+/// The index's own facts, taken from `aoci status --json`. We never derive
+/// them from the filesystem: the official tooling owns what "aligned",
+/// "missing" and "next action" mean, and re-deriving them here would drift.
+#[derive(Clone, Debug, Default)]
+struct IndexState {
+    entries: u64,
+    baseline_exists: bool,
+    baseline_files: u64,
+    baseline_updated: Option<String>,
+    aligned: Option<bool>,
+    next_action: Option<String>,
+    missing: u64,
+    stale: u64,
+    orphan: u64,
+    unbaselined: u64,
+    /// `code` / `meta` / `database` → `present` / `absent` / …
+    volumes: Value,
+}
+
+impl IndexState {
+    fn from_status(value: &Value) -> Self {
+        let count = |source: Option<&Value>| source.and_then(Value::as_u64).unwrap_or(0);
+        let governance = value.get("governance");
+        let field = |key: &str| governance.and_then(|facts| facts.get(key));
+        Self {
+            entries: count(value.get("index_entries")),
+            baseline_exists: value
+                .get("baseline_exists")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            baseline_files: count(value.get("baseline_files")),
+            baseline_updated: value
+                .get("baseline_updated")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            aligned: field("aligned").and_then(Value::as_bool),
+            next_action: field("next_action")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            missing: count(field("missing")),
+            stale: count(field("stale")),
+            orphan: count(field("orphan")),
+            unbaselined: count(field("unbaselined")),
+            volumes: value.get("volume_states").cloned().unwrap_or(Value::Null),
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "entries": self.entries,
+            "baselineExists": self.baseline_exists,
+            "baselineFiles": self.baseline_files,
+            "baselineUpdated": self.baseline_updated,
+            "aligned": self.aligned,
+            "nextAction": self.next_action,
+            "pending": {
+                "missing": self.missing,
+                "stale": self.stale,
+                "orphan": self.orphan,
+                "unbaselined": self.unbaselined,
+            },
+            "volumes": self.volumes,
+        })
+    }
+}
+
+/// One CLI invocation the dialog renders verbatim. `ok` is the step's own
+/// verdict, not a translation of its exit code: `verify` and `check` exit 1
+/// for an unaligned index, which is a state and not a failure.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StepResult {
+    name: String,
+    code: Option<i32>,
+    ok: bool,
+    stdout: String,
+    stderr: String,
+    duration_ms: u64,
+}
+
+impl StepResult {
+    fn to_json(&self) -> Value {
+        json!({
+            "name": self.name,
+            "code": self.code,
+            "ok": self.ok,
+            "stdout": self.stdout,
+            "stderr": self.stderr,
+            "durationMs": self.duration_ms,
+        })
+    }
 }
 
 impl Probe {
@@ -82,6 +199,9 @@ impl Probe {
             "projectEnabled": self.project_enabled,
             "registered": self.registered,
             "detail": self.detail,
+            "locale": self.locale,
+            "record": self.record,
+            "index": self.index.as_ref().map(IndexState::to_json),
         })
     }
 }
@@ -92,9 +212,220 @@ impl Probe {
 pub async fn status(state: &Arc<AppState>, project_path: Option<&str>) -> Value {
     let mut probe = probe(state, project_path).await;
     if let Some(root) = project_path {
-        probe.registered = project_record(state, root).await.is_some();
+        let record = project_record(state, root).await;
+        probe.registered = record.is_some();
+        probe.record = record;
+        // Only the index-owning project has anything to ask about, and only a
+        // usable binary can answer. A failure stays quiet: the install state
+        // above already explains what is missing.
+        if probe.project_enabled {
+            if let Some(bin) = probe.bin.clone() {
+                probe.index = index_state(&bin, root).await;
+            }
+        }
     }
     probe.to_json()
+}
+
+/// `aoci status --json` is the single source of truth for entry counts,
+/// baseline state and the machine's own next action. It exits non-zero when
+/// the index is not aligned, which is a state and not a failure, so the JSON
+/// body decides — not the exit code.
+async fn index_state(bin: &Path, root: &str) -> Option<IndexState> {
+    let output = run(bin, &["--repo", root, "status", "--json"], STATUS_TIMEOUT)
+        .await
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: Value = serde_json::from_str(stdout.trim()).ok()?;
+    Some(IndexState::from_status(&value))
+}
+
+/// Create the index skeleton and its baseline. This is the whole CLI half of
+/// "generate the index": the entries themselves can only be authored by the
+/// model through the official MCP tools, so the dialog pairs this with a
+/// conversation instead of pretending one button finishes the job.
+///
+/// `scan` is never re-run over an existing baseline. The official command
+/// refuses it (and refuses even `--force` under Managed Scope) because
+/// replacing a baseline erases unresolved drift, so the guard answers the same
+/// thing here before spending a process on it.
+pub async fn initialize(
+    state: &Arc<AppState>,
+    project_path: Option<&str>,
+    locale: &str,
+) -> Result<Value, String> {
+    let root =
+        project_path.ok_or_else(|| "Open a project before initializing its index".to_string())?;
+    let probe = probe(state, Some(root)).await;
+    let bin = probe.bin.clone().ok_or_else(|| INSTALL_HINT.to_string())?;
+    if !probe.version_ok {
+        return Err(probe
+            .detail
+            .clone()
+            .unwrap_or_else(|| "The aoci binary cannot be used".to_string()));
+    }
+    if index_state(&bin, root)
+        .await
+        .is_some_and(|index| index.baseline_exists)
+    {
+        return Ok(json!({
+            "ok": false,
+            "blocked": "baseline",
+            "steps": [],
+            "status": status(state, Some(root)).await,
+        }));
+    }
+    let locale = normalize_locale(locale);
+    let mut steps: Vec<StepResult> = Vec::new();
+    if !probe.project_enabled {
+        let step = run_step(
+            &bin,
+            "init",
+            &["--repo", root, "init", "--agent", "pi", "--locale", locale],
+        )
+        .await;
+        let ok = step.ok;
+        steps.push(step);
+        if !ok {
+            return Ok(initialized(state, root, ok, steps, None).await);
+        }
+    }
+    let scan = run_step(&bin, "scan", &["--repo", root, "scan", "--json"]).await;
+    // `scan --json` states how much work the model faces; the dialog relays it
+    // rather than estimating a duration of its own.
+    let estimate = serde_json::from_str::<Value>(scan.stdout.trim())
+        .ok()
+        .and_then(|body| body.get("authoring_estimate").cloned());
+    let ok = scan.ok;
+    steps.push(scan);
+    Ok(initialized(state, root, ok, steps, estimate).await)
+}
+
+/// `verify` and `check` answer "is the index still true to the source". Both
+/// exit 1 for an unaligned index, which is a state, so the JSON bodies decide.
+pub async fn verify(state: &Arc<AppState>, project_path: Option<&str>) -> Result<Value, String> {
+    let root =
+        project_path.ok_or_else(|| "Open a project before verifying its index".to_string())?;
+    let probe = probe(state, Some(root)).await;
+    let bin = probe.bin.clone().ok_or_else(|| INSTALL_HINT.to_string())?;
+    if !probe.project_enabled {
+        return Err("This project has no AOCI index yet".to_string());
+    }
+    let verify = run_step(&bin, "verify", &["--repo", root, "verify", "--json"]).await;
+    let check = run_step(&bin, "check", &["--repo", root, "check", "--json"]).await;
+    let verify_body = parse_json(&verify.stdout);
+    let check_body = parse_json(&check.stdout);
+    let structure_valid = verify_body
+        .as_ref()
+        .and_then(|body| body.get("structure_valid"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let aligned = check_body
+        .as_ref()
+        .and_then(|body| body.get("ok"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let findings = check_body
+        .as_ref()
+        .and_then(|body| body.get("findings"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .take(MAX_FINDINGS)
+                .map(|item| {
+                    json!({
+                        "code": item.get("code").and_then(Value::as_str).unwrap_or(""),
+                        "domain": item.get("domain").and_then(Value::as_str),
+                        "target": item.get("target").and_then(Value::as_str),
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let next_action = check_body
+        .as_ref()
+        .and_then(|body| body.get("next_action"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    Ok(json!({
+        "ok": aligned,
+        "structureValid": structure_valid,
+        "aligned": aligned,
+        "findings": findings,
+        "nextAction": next_action,
+        "steps": [verify.to_json(), check.to_json()],
+        "status": status(state, Some(root)).await,
+    }))
+}
+
+/// Reconcile the MCP record (the index may have just appeared) and read the
+/// new state back, so the dialog never has to guess what changed.
+async fn initialized(
+    state: &Arc<AppState>,
+    root: &str,
+    ok: bool,
+    steps: Vec<StepResult>,
+    estimate: Option<Value>,
+) -> Value {
+    sync(state, Some(root), false).await;
+    json!({
+        "ok": ok,
+        "steps": steps.iter().map(StepResult::to_json).collect::<Vec<_>>(),
+        "estimate": estimate,
+        "status": status(state, Some(root)).await,
+    })
+}
+
+async fn run_step(bin: &Path, name: &str, args: &[&str]) -> StepResult {
+    let started = std::time::Instant::now();
+    let outcome = run(bin, args, STEP_TIMEOUT).await;
+    let duration_ms = started.elapsed().as_millis() as u64;
+    match outcome {
+        Ok(output) => StepResult {
+            name: name.to_string(),
+            code: output.status.code(),
+            ok: output.status.success(),
+            stdout: tail_text(&String::from_utf8_lossy(&output.stdout), STEP_OUTPUT_LIMIT),
+            stderr: tail_text(&String::from_utf8_lossy(&output.stderr), STEP_OUTPUT_LIMIT),
+            duration_ms,
+        },
+        Err(message) => StepResult {
+            name: name.to_string(),
+            code: None,
+            ok: false,
+            stdout: String::new(),
+            stderr: message,
+            duration_ms,
+        },
+    }
+}
+
+/// Keep the end of a stream: a failure's last lines say more than its first,
+/// and `init` prints its own next-step advice at the bottom.
+fn tail_text(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_string();
+    }
+    let mut start = text.len() - limit;
+    while start < text.len() && !text.is_char_boundary(start) {
+        start += 1;
+    }
+    text[start..].to_string()
+}
+
+fn parse_json(text: &str) -> Option<Value> {
+    serde_json::from_str(text.trim()).ok()
+}
+
+/// The two locales the official `init` accepts. Anything else falls back to
+/// the upstream default instead of failing an otherwise valid initialization.
+fn normalize_locale(raw: &str) -> &'static str {
+    if raw.trim().to_ascii_lowercase().starts_with("zh") {
+        "zh-CN"
+    } else {
+        "en-US"
+    }
 }
 
 /// Register or withdraw the project's AOCI MCP server so the next prompt
@@ -105,6 +436,15 @@ pub async fn status(state: &Arc<AppState>, project_path: Option<&str>) -> Value 
 pub async fn sync(state: &Arc<AppState>, project_path: Option<&str>, recheck: bool) -> Value {
     if recheck {
         forget_versions();
+        // `aoci mcp` binds the repository it was started with, so a global
+        // record would hand every other project this repository's tools. A
+        // project record shadows a global one by id, but that only protects
+        // the project it belongs to — clear any same-id global leftover when
+        // the user asks for an explicit recheck.
+        let _ = state
+            .host
+            .call("mcp.remove", json!({ "id": SERVER_ID, "level": "global" }))
+            .await;
     }
     let mut probe = probe(state, project_path).await;
     let Some(root) = project_path else {
@@ -183,6 +523,26 @@ pub async fn set_path(
     store_settings(state, &settings)?;
     forget_versions();
     Ok(sync(state, project_path, false).await)
+}
+
+/// Persist the index language. An unsupported value is refused rather than
+/// silently downgraded: `init` writes the locale into the committed index
+/// header, so a wrong choice costs a rebuild of the index files.
+pub async fn set_locale(
+    state: &Arc<AppState>,
+    raw: &str,
+    project_path: Option<&str>,
+) -> Result<Value, String> {
+    let value = match raw.trim() {
+        "" => String::new(),
+        "zh-CN" => "zh-CN".to_string(),
+        "en-US" => "en-US".to_string(),
+        other => return Err(format!("unsupported locale: {other}")),
+    };
+    let mut settings = load_settings(state);
+    settings.locale = value;
+    store_settings(state, &settings)?;
+    Ok(status(state, project_path).await)
 }
 
 /// The binary picker. The page saves the answer through `set_path`, so a
@@ -388,6 +748,9 @@ async fn probe(state: &Arc<AppState>, project_path: Option<&str>) -> Probe {
         project_enabled,
         registered: false,
         detail,
+        locale: settings.locale,
+        record: None,
+        index: None,
     }
 }
 
@@ -577,8 +940,60 @@ fn http_url_in(value: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{discover, expand_home, extract_url, parse_semver, record_matches, MIN_VERSION};
+    use super::{
+        discover, expand_home, extract_url, parse_semver, record_matches, IndexState, MIN_VERSION,
+    };
     use serde_json::json;
+
+    #[test]
+    fn reads_index_facts_from_the_official_status_shape() {
+        // Trimmed to the fields we consume; the real command adds more.
+        let value = json!({
+            "index_entries": 42,
+            "baseline_exists": true,
+            "baseline_files": 7,
+            "baseline_updated": "2026-12-18T13:15:48Z",
+            "volume_states": { "code": "present", "database": "absent", "meta": "present" },
+            "governance": {
+                "result": "authoring_required",
+                "aligned": false,
+                "next_action": "call_no_argument_aoci_maintain_for_current_machine_batch",
+                "missing": 4,
+                "stale": 1,
+                "orphan": 0,
+                "unbaselined": 2
+            }
+        });
+        let state = IndexState::from_status(&value);
+        assert_eq!(state.entries, 42);
+        assert!(state.baseline_exists);
+        assert_eq!(state.baseline_files, 7);
+        assert_eq!(state.aligned, Some(false));
+        assert_eq!(
+            state.next_action.as_deref(),
+            Some("call_no_argument_aoci_maintain_for_current_machine_batch")
+        );
+        assert_eq!(
+            (state.missing, state.stale, state.orphan, state.unbaselined),
+            (4, 1, 0, 2)
+        );
+        assert_eq!(state.volumes["database"], "absent");
+
+        let shape = state.to_json();
+        assert_eq!(shape["pending"]["missing"], 4);
+        assert_eq!(shape["baselineFiles"], 7);
+    }
+
+    #[test]
+    fn a_skeleton_without_a_baseline_stays_representable() {
+        let value = json!({ "index_entries": 0, "baseline_exists": false });
+        let state = IndexState::from_status(&value);
+        assert_eq!(state.entries, 0);
+        assert!(!state.baseline_exists);
+        assert_eq!(state.aligned, None);
+        assert_eq!(state.next_action, None);
+        assert_eq!(state.missing, 0);
+    }
 
     #[test]
     fn parses_the_official_version_line() {

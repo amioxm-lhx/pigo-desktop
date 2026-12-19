@@ -43,7 +43,9 @@ import type {
   McpCatalogEntry,
   SkillCatalogEntry,
   ModelInfo,
+  AociInitializeResult,
   AociStatus,
+  AociVerifyResult,
   McpServerInput,
   McpServerRecord,
   McpServerStatus,
@@ -811,6 +813,28 @@ export const api = {
       IPC.invoke.aociOpenPanel,
       projectPath ? { projectPath } : {},
     ),
+  /**
+   * Create the index skeleton and its baseline (`init` + `scan`). An existing
+   * baseline comes back as `blocked: "baseline"` rather than an error: it has
+   * to be updated through the MCP tools, not rescanned.
+   */
+  initializeAoci: (projectPath?: string, locale?: string) =>
+    invoke<AociInitializeResult>(IPC.invoke.aociInitialize, {
+      ...(projectPath ? { projectPath } : {}),
+      ...(locale ? { locale } : {}),
+    }),
+  /** `aoci verify` + `aoci check`: the machine's answer on alignment. */
+  verifyAoci: (projectPath?: string) =>
+    invoke<AociVerifyResult>(
+      IPC.invoke.aociVerify,
+      projectPath ? { projectPath } : {},
+    ),
+  /** Persist the language `init` writes into the committed index files. */
+  setAociLocale: (locale: string, projectPath?: string) =>
+    invoke<AociStatus>(IPC.invoke.aociSetLocale, {
+      locale,
+      ...(projectPath ? { projectPath } : {}),
+    }),
 
   // --- Skill market ----------------------------------------------------------
   searchSkillMarket: (query: string, sources: { id: string; name: string; url: string }[]) =>
