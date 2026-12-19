@@ -295,6 +295,12 @@ func runServe(ctx context.Context, args []string, out, errOut io.Writer) int {
 		fmt.Fprintf(errOut, "pigo im: %v\n", err)
 		router.Close()
 		router.Wait()
+		// 3 is the one exit code the desktop supervisor reads as "restarting
+		// cannot help": the bot token was rotated out by another login and the
+		// user has to scan the QR again. Anything else it retries with backoff.
+		if errors.Is(err, wechat.ErrNeedsRelogin) {
+			return 3
+		}
 		return 1
 	}
 	router.Wait()

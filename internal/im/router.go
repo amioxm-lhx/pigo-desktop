@@ -775,9 +775,16 @@ func (r *Router) update(ctx context.Context, chat ChatRef, msgID string, out Out
 	}
 }
 
+// replySendTimeout bounds one outbound message.
+//
+// Generous on purpose: on a channel that cannot edit a message, the final
+// answer is the only thing the user receives, and a 5s budget turned a slow
+// round trip into a silently lost reply — "收到，正在处理…" and then nothing.
+const replySendTimeout = 20 * time.Second
+
 // reply sends without an update handle.
 func (r *Router) reply(ctx context.Context, chat ChatRef, out Outbound) {
-	sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	sendCtx, cancel := context.WithTimeout(ctx, replySendTimeout)
 	defer cancel()
 	if _, err := r.adapter.Send(sendCtx, chat, out); err != nil {
 		r.cfg.Logf("im: send to chat=%s: %v", chat.ID, err)

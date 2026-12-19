@@ -3,7 +3,10 @@ package wechat
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -265,5 +268,129 @@ func TestNormalizeBaseURL(t *testing.T) {
 	}
 	if !strings.HasPrefix(newClientID(), "pigo-wechat-") {
 		t.Fatal("client ids must be recognisable in server logs")
+	}
+}
+
+// TestSendMessageRetriesTransientFailure pins the contract that keeps a reply
+// from disappearing: a 5xx is retried with the same client id (the server-side
+// idempotency key), and the answer of the attempt that worked is returned.
+func TestSendMessageRetriesTransientFailure(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	fs := newFakeServer(t, map[string]http.HandlerFunc{
+		"/ilink/bot/sendmessage": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			attempts++
+			n := attempts
+			mu.Unlock()
+			if n == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte("busy"))
+				return
+			}
+			_, _ = w.Write([]byte(`{"ret":0,"message_id":42}`))
+		},
+	})
+	api := NewAPI(fs.URL, "tok", nil)
+
+	id, err := api.SendMessage(context.Background(), "u1", "ct", "答案")
+	if err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if id != "42" {
+		t.Fatalf("id = %q, want the id of the successful attempt", id)
+	}
+
+	mu.Lock()
+	got := attempts
+	mu.Unlock()
+	if got != 2 {
+		t.Fatalf("attempts = %d, want 2", got)
+	}
+
+	fs.mu.Lock()
+	var clientIDs []string
+	for _, req := range fs.requests {
+		if req.Path != "/ilink/bot/sendmessage" {
+			continue
+		}
+		msg, _ := req.Body["msg"].(map[string]any)
+		clientIDs = append(clientIDs, fmt.Sprint(msg["client_id"]))
+	}
+	fs.mu.Unlock()
+	if len(clientIDs) != 2 || clientIDs[0] == "" || clientIDs[0] != clientIDs[1] {
+		t.Fatalf("client ids = %v, want one stable id across attempts", clientIDs)
+	}
+}
+
+// TestSendMessageDoesNotRetryBusinessErrors keeps the retry from hammering a
+// server that already gave its answer: a rotated token stays rotated, and the
+// caller gets a typed error it can act on.
+func TestSendMessageDoesNotRetryBusinessErrors(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	fs := newFakeServer(t, map[string]http.HandlerFunc{
+		"/ilink/bot/sendmessage": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			attempts++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"ret":0,"errcode":-14,"errmsg":"stale token"}`))
+		},
+	})
+	api := NewAPI(fs.URL, "tok", nil)
+
+	if _, err := api.SendMessage(context.Background(), "u1", "ct", "hi"); !errors.Is(err, ErrStaleToken) {
+		t.Fatalf("err = %v, want ErrStaleToken", err)
+	}
+	mu.Lock()
+	got := attempts
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("attempts = %d, want 1", got)
+	}
+}
+
+func TestRetryableSendClassification(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"5xx", &httpError{path: "p", status: http.StatusBadGateway}, true},
+		{"429", &httpError{path: "p", status: http.StatusTooManyRequests}, true},
+		{"4xx", &httpError{path: "p", status: http.StatusBadRequest}, false},
+		{"business", &APIError{Op: "sendmessage", Ret: 1}, false},
+		{"stale token", fmt.Errorf("%w: stale", ErrStaleToken), false},
+		{"transport", errors.New("connection reset by peer"), true},
+	}
+	for _, tc := range cases {
+		if got := retryableSend(tc.err); got != tc.want {
+			t.Errorf("%s: retryableSend = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// timeoutRoundTripper fails every request the way a dead network does: a dial
+// timeout, which is a net.Error with Timeout() == true but NOT our deadline.
+type timeoutRoundTripper struct{}
+
+func (timeoutRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: dialTimeoutErr{}}
+}
+
+type dialTimeoutErr struct{}
+
+func (dialTimeoutErr) Error() string { return "i/o timeout" }
+func (dialTimeoutErr) Timeout() bool { return true }
+
+// TestUpdatesTransportTimeoutIsAnError is the difference between a quiet
+// channel and a dead one: a long-poll that outlives its own deadline is an
+// empty batch, but a dial timeout means the request never arrived and must
+// surface so the loop logs it and backs off.
+func TestUpdatesTransportTimeoutIsAnError(t *testing.T) {
+	api := NewAPI("https://example.invalid", "tok", nil)
+	api.http = &http.Client{Transport: timeoutRoundTripper{}}
+	if _, err := api.Updates(context.Background(), "c", time.Second); err == nil {
+		t.Fatal("a dial timeout must not look like an empty long-poll batch")
 	}
 }

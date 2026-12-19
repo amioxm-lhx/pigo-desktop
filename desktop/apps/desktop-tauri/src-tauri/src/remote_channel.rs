@@ -14,7 +14,9 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,6 +29,21 @@ const CONFIG_FILE: &str = "im-channel.toml";
 const QR_FILE: &str = "wechat-qr.png";
 /// How many child-process lines are kept for the log panel.
 const LOG_LINES: usize = 240;
+/// How many consecutive unexpected exits are retried before the supervisor
+/// stops restarting. Bounded so a channel that cannot possibly start (binary
+/// gone, login revoked) does not spin forever in the background.
+const MAX_AUTO_RESTARTS: u32 = 5;
+/// Wait before the first restart; doubled per consecutive failure.
+const AUTO_RESTART_BASE: Duration = Duration::from_secs(2);
+/// Ceiling for that wait.
+const AUTO_RESTART_CAP: Duration = Duration::from_secs(60);
+/// Uptime after which a run counts as healthy and the backoff resets. Without
+/// it a channel that crashes once a day would still exhaust its attempts.
+const STABLE_UPTIME: Duration = Duration::from_secs(120);
+/// Exit code `pigo im serve` uses when the channel needs a fresh login (the
+/// WeChat token was rotated out). Restarting cannot fix that — the user has to
+/// scan again — so the supervisor stops and says so.
+const EXIT_NEEDS_LOGIN: i32 = 3;
 
 /// Everything the page can edit. The secret is stored here too — it has to live
 /// somewhere on the machine, and this file sits in the app's own data directory
@@ -130,6 +147,25 @@ struct Running {
     child: Child,
     pid: u32,
     started_at: String,
+    /// When the child came up, so the supervisor can tell a crash loop from a
+    /// long healthy run that happened to end.
+    started: Instant,
+}
+
+/// Where the supervisor is in the exit → wait → restart cycle.
+#[derive(Default)]
+struct Supervision {
+    /// Consecutive automatic restarts since the last healthy run.
+    attempts: u32,
+    /// When the next restart is due; `None` means nothing is scheduled.
+    next_at: Option<Instant>,
+    /// The user pressed stop: never restart behind their back.
+    manual_stop: bool,
+    /// The last exit asked for a fresh login. Only a completed pairing (or an
+    /// explicit start) clears it.
+    needs_login: bool,
+    /// The supervisor gave up after MAX_AUTO_RESTARTS.
+    gave_up: bool,
 }
 
 /// A QR pairing in progress. It is a child process like the channel, but a
@@ -155,6 +191,10 @@ pub struct RemoteChannel {
     login_needs_code: Arc<Mutex<bool>>,
     logs: Arc<Mutex<VecDeque<String>>>,
     last_exit: Mutex<Option<ExitInfo>>,
+    /// Exit → wait → restart bookkeeping, owned by the supervisor.
+    supervision: Mutex<Supervision>,
+    /// Set once the app is exiting; the supervisor thread reads it to stand down.
+    shutdown: AtomicBool,
 }
 
 impl RemoteChannel {
@@ -167,6 +207,8 @@ impl RemoteChannel {
             login_needs_code: Arc::new(Mutex::new(false)),
             logs: Arc::new(Mutex::new(VecDeque::new())),
             last_exit: Mutex::new(None),
+            supervision: Mutex::new(Supervision::default()),
+            shutdown: AtomicBool::new(false),
         }
     }
 
@@ -207,25 +249,120 @@ impl RemoteChannel {
         }
     }
 
-    /// Reap the child if it died on its own. Called from every read, so the
-    /// page's poll is enough to keep state honest — no watcher thread that
-    /// could outlive the window.
+    /// Reap the child if it died on its own, and let the supervisor decide what
+    /// an unexpected exit means.
     fn reap(&self) {
         let exited = {
             let mut slot = self.running.lock().unwrap();
             let Some(run) = slot.as_mut() else { return };
             match run.child.try_wait() {
-                Ok(Some(status)) => Some((status.code(), run.pid)),
+                Ok(Some(status)) => Some((status.code(), run.pid, run.started.elapsed())),
                 Ok(None) => None,
                 // A wait error means the handle is gone; treat it as an exit
                 // with an unknown code rather than reporting "running" forever.
-                Err(_) => Some((None, run.pid)),
+                Err(_) => Some((None, run.pid, run.started.elapsed())),
             }
         };
-        if let Some((code, pid)) = exited {
+        if let Some((code, pid, uptime)) = exited {
             self.running.lock().unwrap().take();
             self.finish(code, pid, "exited");
+            self.note_unexpected_exit(code, uptime);
         }
+    }
+
+    /// Decide what an unexpected exit means: a rotated-out token needs a human,
+    /// anything else is worth a bounded number of retries.
+    ///
+    /// Before this existed a crash simply left the channel stopped, and the
+    /// only way to notice was to open the settings page and look — which is
+    /// exactly the "bot went quiet and nobody knows why" report.
+    fn note_unexpected_exit(&self, code: Option<i32>, uptime: Duration) {
+        let mut sup = self.supervision.lock().unwrap();
+        if sup.manual_stop || self.shutdown.load(Ordering::Relaxed) {
+            return;
+        }
+        if code == Some(EXIT_NEEDS_LOGIN) {
+            sup.needs_login = true;
+            sup.next_at = None;
+            drop(sup);
+            self.push_log(format!(
+                "[{}] exited: token 已失效，需要重新扫码绑定（不会自动重启）",
+                now_label()
+            ));
+            return;
+        }
+        if uptime >= STABLE_UPTIME {
+            sup.attempts = 0;
+        }
+        if sup.attempts >= MAX_AUTO_RESTARTS {
+            if !sup.gave_up {
+                sup.gave_up = true;
+                sup.next_at = None;
+                drop(sup);
+                self.push_log(format!(
+                    "[{}] exited: 已自动重启 {} 次仍然退出，停止重试",
+                    now_label(),
+                    MAX_AUTO_RESTARTS
+                ));
+            }
+            return;
+        }
+        let delay = auto_restart_delay(sup.attempts);
+        sup.attempts += 1;
+        sup.next_at = Some(Instant::now() + delay);
+        let attempt = sup.attempts;
+        drop(sup);
+        self.push_log(format!(
+            "[{}] exited: {} 秒后自动重启（第 {} 次）",
+            now_label(),
+            delay.as_secs(),
+            attempt
+        ));
+    }
+
+    /// Restart the child once its backoff has elapsed.
+    fn maybe_restart(&self) {
+        if self.shutdown.load(Ordering::Relaxed) {
+            return;
+        }
+        let due = {
+            let mut sup = self.supervision.lock().unwrap();
+            if sup.manual_stop || sup.needs_login || sup.gave_up {
+                return;
+            }
+            match sup.next_at {
+                Some(at) if Instant::now() >= at => {
+                    sup.next_at = None;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if !due || self.running.lock().unwrap().is_some() {
+            return;
+        }
+        // A channel the user switched off must not come back on its own.
+        if !self.load_settings().enabled {
+            return;
+        }
+        if let Err(error) = self.start_child() {
+            self.push_log(format!("[{}] auto-restart failed: {error}", now_label()));
+            // The reason is probably still true (endpoint not ready, binary
+            // missing): count it like a failed run so the loop still ends.
+            self.note_unexpected_exit(None, Duration::ZERO);
+        }
+    }
+
+    /// One supervisor tick: reap children, then restart if it is due.
+    fn tick(&self) {
+        self.reap();
+        self.reap_login();
+        self.maybe_restart();
+    }
+
+    /// Whether the app is exiting.
+    pub fn is_shutdown(&self) -> bool {
+        self.shutdown.load(Ordering::Relaxed)
     }
 
     fn finish(&self, code: Option<i32>, pid: u32, why: &str) {
@@ -266,6 +403,16 @@ impl RemoteChannel {
         };
         let logs: Vec<String> = self.logs.lock().unwrap().iter().cloned().collect();
         let exit = self.last_exit.lock().unwrap().clone();
+        let (auto_attempts, restart_in_ms, needs_login, gave_up) = {
+            let sup = self.supervision.lock().unwrap();
+            (
+                sup.attempts,
+                sup.next_at
+                    .map(|at| at.saturating_duration_since(Instant::now()).as_millis() as u64),
+                sup.needs_login,
+                sup.gave_up,
+            )
+        };
 
         // The WeChat token is not a settings field: it is written by the QR
         // login, so "configured" means the state file says so.
@@ -299,6 +446,14 @@ impl RemoteChannel {
             "pid": pid,
             "startedAt": started_at,
             "exit": exit,
+            // The page can show "restarting in Ns" / "re-scan needed" instead of
+            // a stopped channel with no explanation.
+            "supervision": {
+                "attempts": auto_attempts,
+                "nextRestartInMs": restart_in_ms,
+                "needsLogin": needs_login,
+                "gaveUp": gave_up,
+            },
             "binary": binary.as_ref().map(|(path, _)| path.display().to_string()),
             "binarySource": binary.as_ref().map(|(_, source)| source.label()),
             "endpoint": endpoint_alive(&self.data_dir),
@@ -359,7 +514,17 @@ impl RemoteChannel {
 
     /// Start the channel. Idempotent: calling it while running returns the
     /// current view instead of spawning a second bot on the same app.
+    ///
+    /// An explicit start is also the operator saying "try again": it clears the
+    /// supervisor's backoff, its give-up flag, and a previous "needs login"
+    /// verdict.
     pub fn start(&self) -> Result<Value, String> {
+        *self.supervision.lock().unwrap() = Supervision::default();
+        self.start_child()
+    }
+
+    /// The spawn itself, without resetting the supervisor's bookkeeping.
+    fn start_child(&self) -> Result<Value, String> {
         self.reap();
         if self.running.lock().unwrap().is_some() {
             return Ok(self.view());
@@ -469,14 +634,25 @@ impl RemoteChannel {
             child,
             pid,
             started_at,
+            started: Instant::now(),
         });
         *self.last_exit.lock().unwrap() = None;
+        // A successful spawn cancels anything the supervisor had queued.
+        self.supervision.lock().unwrap().next_at = None;
         Ok(self.view())
     }
 
     /// Stop the channel. Returns the view either way: "nothing was running" is
     /// not an error worth shouting about.
+    ///
+    /// Stopping is final: the supervisor must not undo a decision the user just
+    /// made, so it stands down until the next explicit start.
     pub fn stop(&self) -> Result<Value, String> {
+        {
+            let mut sup = self.supervision.lock().unwrap();
+            sup.manual_stop = true;
+            sup.next_at = None;
+        }
         let taken = self.running.lock().unwrap().take();
         if let Some(mut run) = taken {
             let _ = run.child.kill();
@@ -634,12 +810,30 @@ impl RemoteChannel {
             // The code is dead once the process is gone; leaving it on disk only
             // invites someone to scan a QR that no longer means anything.
             let _ = std::fs::remove_file(self.qr_path());
+            if code == Some(0) {
+                // A completed pairing is exactly what a "needs login" exit was
+                // waiting for: come back up on the next tick instead of making
+                // the user press Start again.
+                let mut sup = self.supervision.lock().unwrap();
+                if sup.needs_login {
+                    sup.needs_login = false;
+                    sup.gave_up = false;
+                    sup.attempts = 0;
+                    sup.next_at = Some(Instant::now());
+                }
+            }
         }
     }
 
     /// Kill the child on app exit: it needs this app for sessions, so an orphan
     /// would sit there failing every message.
     pub fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::Relaxed);
+        {
+            let mut sup = self.supervision.lock().unwrap();
+            sup.manual_stop = true;
+            sup.next_at = None;
+        }
         if let Some(mut run) = self.running.lock().unwrap().take() {
             let _ = run.child.kill();
             let _ = run.child.wait();
@@ -649,6 +843,32 @@ impl RemoteChannel {
             let _ = run.child.wait();
         }
     }
+}
+
+/// Backoff before the next restart: 2s, 4s, 8s, … capped at a minute.
+fn auto_restart_delay(attempts: u32) -> Duration {
+    AUTO_RESTART_BASE
+        .saturating_mul(1u32 << attempts.min(5))
+        .min(AUTO_RESTART_CAP)
+}
+
+/// Keep the channel alive for the life of the app.
+///
+/// Before this the shell learned about a dead child only when the settings page
+/// was open and polling, so a crash meant a bot that answered nothing until
+/// someone happened to look. The thread reaps and restarts once a second and
+/// stands down when `shutdown()` is called.
+pub fn spawn_supervisor(channel: Arc<RemoteChannel>) {
+    std::thread::Builder::new()
+        .name("pigo-im-supervisor".into())
+        .spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(1));
+            if channel.is_shutdown() {
+                return;
+            }
+            channel.tick();
+        })
+        .ok();
 }
 
 /// Read one child pipe into the log ring, and pick out the QR url while doing it.
@@ -1084,5 +1304,52 @@ mod tests {
         assert_eq!(extract_qr_url("[im] wechat: 登录成功"), None);
         // A different host is not the pairing link, however much it looks like one.
         assert_eq!(extract_qr_url("https://example.com/q/abc"), None);
+    }
+
+    fn test_channel() -> RemoteChannel {
+        RemoteChannel::new(std::env::temp_dir().join("pigo-remote-channel-supervision-test"))
+    }
+
+    #[test]
+    fn auto_restart_backoff_doubles_and_caps() {
+        assert_eq!(auto_restart_delay(0), Duration::from_secs(2));
+        assert_eq!(auto_restart_delay(1), Duration::from_secs(4));
+        assert_eq!(auto_restart_delay(2), Duration::from_secs(8));
+        assert_eq!(auto_restart_delay(9), AUTO_RESTART_CAP);
+    }
+
+    #[test]
+    fn needs_login_exit_is_not_restarted() {
+        let channel = test_channel();
+        channel.note_unexpected_exit(Some(EXIT_NEEDS_LOGIN), Duration::from_secs(1));
+        let sup = channel.supervision.lock().unwrap();
+        assert!(sup.needs_login);
+        assert!(sup.next_at.is_none(), "a dead token must not be retried");
+    }
+
+    #[test]
+    fn crashes_are_retried_then_given_up() {
+        let channel = test_channel();
+        for _ in 0..MAX_AUTO_RESTARTS {
+            channel.note_unexpected_exit(Some(1), Duration::from_secs(1));
+            assert!(channel.supervision.lock().unwrap().next_at.is_some());
+            channel.supervision.lock().unwrap().next_at = None;
+        }
+        channel.note_unexpected_exit(Some(1), Duration::from_secs(1));
+        let sup = channel.supervision.lock().unwrap();
+        assert!(sup.gave_up, "a crash loop must end");
+        assert!(sup.next_at.is_none());
+    }
+
+    #[test]
+    fn a_long_healthy_run_resets_the_backoff() {
+        let channel = test_channel();
+        channel.supervision.lock().unwrap().attempts = 3;
+        channel.note_unexpected_exit(Some(1), STABLE_UPTIME);
+        let sup = channel.supervision.lock().unwrap();
+        assert_eq!(
+            sup.attempts, 1,
+            "the reset happens before this failure is counted"
+        );
     }
 }

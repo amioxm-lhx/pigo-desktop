@@ -125,6 +125,17 @@ interactive REPL/TUI.
 - Dropped test files orphaned by the Electron → Tauri migration.
 
 ### Fixed
+- **微信通道的三种"不稳定"**：三种表现都像"机器人不说话了"。① 回复丢失——
+  一次瞬时网络错误就吞掉整条回答：`sendmessage` 现在用同一个 client id（服务端
+  幂等键，所以不会重复投递）最多重试三次，路由层最终回答的发送预算也从 5s 提到
+  20s；在这个不能编辑消息的平台上，一次慢往返过去会让会话永远停在
+  "收到，正在处理…"。② 长轮询卡死——dial / TLS 握手超时曾被当成正常的空批次，
+  于是死网络下循环静默空转、日志里什么都没有；现在只有自己的轮询 deadline 才算
+  空批次，服务端给的轮询窗口被夹在 5–60s 之间。③ 进程崩了没人拉起——桌面端现在
+  自己回收并重启 `pigo im serve`（退避 2s 递增到 60s、最多五次、健康运行两分钟后
+  重置），绝不违背显式 Stop；token 失效（`errcode -14`）时以独立的退出码停下，
+  页面可以提示"重新扫码"而不是留下一个看似活着的机器人。等待期间每 5s 重读
+  `~/.pigo/im/wechat.json`，重新配对后无需重启应用即可恢复轮询。
 - **A `pigo im serve` that outlived its desktop app doubled every reply and then
   failed**: the channel was started by the app, the app was restarted (or
   crashed), and the child kept running — still polling the WeChat account, and

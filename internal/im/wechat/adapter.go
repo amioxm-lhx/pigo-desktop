@@ -37,10 +37,30 @@ const ID = "wechat"
 // DefaultApprovalTimeout bounds how long a confirmation question waits.
 const DefaultApprovalTimeout = 10 * time.Minute
 
-// staleTokenPause is how long the channel idles after the server invalidates the
-// token. Retrying sooner cannot succeed — the token is gone until someone logs in
-// again — and a tight retry loop would burn rate limit for nothing.
+// staleTokenPause bounds how long the channel waits for a fresh login after
+// the server invalidates the token. Retrying sooner cannot succeed — the token
+// is gone until someone logs in again — and a tight retry loop would burn rate
+// limit for nothing.
 const staleTokenPause = time.Hour
+
+// defaultTokenReloadInterval is how often the state file is re-read while
+// waiting for a fresh login. A re-pairing has to be picked up in seconds, not
+// in the rest of the hour.
+const defaultTokenReloadInterval = 5 * time.Second
+
+// minLongPoll and maxLongPoll bound the poll window the server may ask for.
+// Below the floor the loop becomes a busy poller; above the ceiling one dead
+// connection silences the channel for minutes before anything notices.
+const (
+	minLongPoll = 5 * time.Second
+	maxLongPoll = 60 * time.Second
+)
+
+// ErrNeedsRelogin reports that the bot token was rotated out by another login
+// and no fresh pairing appeared while waiting. Nothing can be retried with a
+// dead token, so the channel stops and says so instead of looking alive while
+// answering nothing.
+var ErrNeedsRelogin = errors.New("wechat: token 已失效，需要重新扫码绑定")
 
 // ErrApprovalTimeout reports that nobody answered the confirmation in time. The
 // caller treats it as a denial; it is distinct so the transcript says why.
@@ -61,6 +81,12 @@ type Config struct {
 	ApprovalTimeout time.Duration
 	// LongPoll overrides the getupdates timeout (default 35s).
 	LongPoll time.Duration
+	// StaleTokenPause bounds the wait for a fresh login after the token was
+	// rotated out (default 1h).
+	StaleTokenPause time.Duration
+	// TokenReloadInterval is how often the state file is re-read during that
+	// wait (default 5s).
+	TokenReloadInterval time.Duration
 	// Now is the clock (injectable for tests).
 	Now func() time.Time
 }
@@ -97,6 +123,12 @@ func New(cfg Config) (*Adapter, error) {
 	}
 	if cfg.LongPoll <= 0 {
 		cfg.LongPoll = defaultLongPoll
+	}
+	if cfg.StaleTokenPause <= 0 {
+		cfg.StaleTokenPause = staleTokenPause
+	}
+	if cfg.TokenReloadInterval <= 0 {
+		cfg.TokenReloadInterval = defaultTokenReloadInterval
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -201,10 +233,12 @@ func (a *Adapter) Run(ctx context.Context, in chan<- im.Inbound) error {
 		}
 
 		if resp.Errcode == errStaleToken || resp.Ret == errStaleToken {
-			a.cfg.Logf("wechat: token 已失效（另一处登录替换了它），暂停 %s；之后需要重新执行 `pigo im login --channel wechat`", staleTokenPause)
-			if !sleepCtx(ctx, staleTokenPause) {
-				return ctx.Err()
+			a.cfg.Logf("wechat: token 已失效（另一处登录替换了它），等待重新扫码绑定……")
+			if err := a.waitForFreshToken(ctx); err != nil {
+				return err
 			}
+			a.cfg.Logf("wechat: 检测到新的登录，已切换 token 继续轮询")
+			failures = 0
 			continue
 		}
 		if resp.Ret != 0 || resp.Errcode != 0 {
@@ -217,11 +251,20 @@ func (a *Adapter) Run(ctx context.Context, in chan<- im.Inbound) error {
 			}
 			continue
 		}
-		failures = 0
+		if failures > 0 {
+			a.cfg.Logf("wechat: getupdates 恢复正常（此前连续失败 %d 次）", failures)
+			failures = 0
+		}
 
-		// The server can tell us to poll slower or faster than the default.
+		// The server can tell us to poll slower or faster than the default. The
+		// window is clamped: an unbounded value turns a single hiccup into
+		// minutes of silence, and a tiny one into a busy poller.
 		if resp.LongPollingTimeoutMS > 0 {
-			longPoll = time.Duration(resp.LongPollingTimeoutMS) * time.Millisecond
+			clamped := clampLongPoll(time.Duration(resp.LongPollingTimeoutMS) * time.Millisecond)
+			if clamped != longPoll {
+				a.cfg.Logf("wechat: 服务端轮询窗口 %dms，采用 %s", resp.LongPollingTimeoutMS, clamped)
+				longPoll = clamped
+			}
 		}
 		if resp.GetUpdatesBuf != "" && resp.GetUpdatesBuf != a.syncBuf() {
 			a.setSyncBuf(resp.GetUpdatesBuf)
@@ -533,6 +576,71 @@ func (a *Adapter) typingTicket(chatID string) string {
 	return ticket
 }
 
+// ---- stale token ----
+
+// waitForFreshToken blocks until a re-login replaces the token, the pause
+// expires, or ctx ends.
+//
+// Sleeping the whole pause blind would mean the user re-pairs and then waits
+// the rest of the hour for the bot to notice, so the state file is re-read
+// while waiting. When the pause ends without a new token nothing can ever
+// succeed again: ErrNeedsRelogin lets the supervisor stop the channel and tell
+// the user to scan, instead of showing a bot that never answers.
+func (a *Adapter) waitForFreshToken(ctx context.Context) error {
+	deadline := a.cfg.Now().Add(a.cfg.StaleTokenPause)
+	for {
+		if a.reloadTokenIfChanged() {
+			return nil
+		}
+		remaining := deadline.Sub(a.cfg.Now())
+		if remaining <= 0 {
+			a.cfg.Logf("wechat: 等待重新绑定超时，通道停止（重新扫码后会自动恢复）")
+			return ErrNeedsRelogin
+		}
+		wait := a.cfg.TokenReloadInterval
+		if remaining < wait {
+			wait = remaining
+		}
+		if !sleepCtx(ctx, wait) {
+			return ctx.Err()
+		}
+	}
+}
+
+// reloadTokenIfChanged re-reads the state file and adopts a token another
+// login wrote there. It reports whether the binding changed.
+func (a *Adapter) reloadTokenIfChanged() bool {
+	if a.path == "" {
+		return false
+	}
+	fresh, err := LoadState(a.path)
+	if err != nil || strings.TrimSpace(fresh.Token) == "" {
+		return false
+	}
+
+	a.mu.Lock()
+	if fresh.Token == a.state.Token {
+		a.mu.Unlock()
+		return false
+	}
+	previousBase := a.state.BaseURL
+	// ApplyCredentials keeps the cursor and the context tokens when the same
+	// bot account re-paired, and drops them when a different account did.
+	a.state = ApplyCredentials(a.state, CredentialsFromState(fresh))
+	if strings.TrimSpace(a.state.BaseURL) == "" {
+		a.state.BaseURL = previousBase
+	}
+	base := a.state.BaseURL
+	a.mu.Unlock()
+
+	a.api.SetToken(fresh.Token)
+	if strings.TrimSpace(base) != "" {
+		a.api.SetBaseURL(base)
+	}
+	a.persist(true)
+	return true
+}
+
 // ---- state ----
 
 func (a *Adapter) syncBuf() string {
@@ -648,4 +756,18 @@ func backoff(failures int) time.Duration {
 		return 30 * time.Second
 	}
 	return 2 * time.Second
+}
+
+// clampLongPoll keeps a server-supplied poll window inside the range that is
+// safe at both ends: below the floor the loop becomes a busy poller that burns
+// rate limit, above the ceiling one dead connection silences the channel for
+// minutes before anything notices.
+func clampLongPoll(d time.Duration) time.Duration {
+	if d < minLongPoll {
+		return minLongPoll
+	}
+	if d > maxLongPoll {
+		return maxLongPoll
+	}
+	return d
 }

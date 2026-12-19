@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -42,14 +43,55 @@ const (
 	defaultLongPoll      = 35 * time.Second
 	defaultAPITimeout    = 15 * time.Second
 	defaultConfigTimeout = 10 * time.Second
+
+	// sendAttempts bounds how many times one outbound message is tried.
+	//
+	// WeChat cannot edit a message and never reports a lost one, so a transient
+	// network blip would swallow the agent's answer whole: the user would see
+	// "收到，正在处理…" and then nothing. The client id is the server-side
+	// idempotency key, so retrying cannot deliver the text twice.
+	sendAttempts = 3
+	// sendRetryBackoff is the wait before the second attempt; the third waits
+	// twice as long. Short on purpose: a person is waiting on the other end.
+	sendRetryBackoff = 400 * time.Millisecond
 )
 
 // ErrStaleToken reports that this bot token was replaced by a newer login.
 var ErrStaleToken = errors.New("wechat: bot token is stale (another login replaced it)")
 
+// APIError is an answer the server understood and refused: ret or errcode is
+// set. It is a type rather than a formatted string because the retry policy has
+// to tell "the server said no" (a retry changes nothing) from "the connection
+// dropped" (a retry is exactly what is needed).
+type APIError struct {
+	Op      string
+	Ret     int
+	Errcode int
+	Errmsg  string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("wechat: %s ret=%d errcode=%d errmsg=%s", e.Op, e.Ret, e.Errcode, e.Errmsg)
+}
+
+// httpError is a non-200 answer from the API root. Like APIError it exists so
+// the retry policy can read the status instead of matching on the message.
+type httpError struct {
+	path   string
+	status int
+	body   string
+}
+
+func (e *httpError) Error() string {
+	return fmt.Sprintf("wechat: %s http %d: %s", e.path, e.status, truncate(e.body, 400))
+}
+
 // API is the HTTP transport. It is deliberately dependency-free: the whole
 // protocol is JSON over HTTPS, so the standard library is the entire stack.
 type API struct {
+	// mu guards baseURL and token: the polling loop reads them on every request
+	// while a re-login (or an explicit token) replaces them.
+	mu      sync.RWMutex
 	baseURL string
 	token   string
 	http    *http.Client
@@ -71,10 +113,26 @@ func NewAPI(baseURL, token string, logf func(string, ...any)) *API {
 }
 
 // SetToken replaces the bot token (after a fresh login).
-func (a *API) SetToken(token string) { a.token = strings.TrimSpace(token) }
+func (a *API) SetToken(token string) {
+	a.mu.Lock()
+	a.token = strings.TrimSpace(token)
+	a.mu.Unlock()
+}
 
 // SetBaseURL switches hosts (after an idc redirect).
-func (a *API) SetBaseURL(base string) { a.baseURL = normalizeBaseURL(base) }
+func (a *API) SetBaseURL(base string) {
+	a.mu.Lock()
+	a.baseURL = normalizeBaseURL(base)
+	a.mu.Unlock()
+}
+
+// credentials reads the pair every request needs under one lock, so a token
+// swap can never be observed half-applied.
+func (a *API) credentials() (baseURL, token string) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.baseURL, a.token
+}
 
 // normalizeBaseURL accepts a bare host, a trailing slash, or a full URL and
 // always yields "scheme://host" with no trailing slash.
@@ -95,6 +153,7 @@ func normalizeBaseURL(base string) string {
 // bearer token. There is no signing, no secret, and no AES handshake: the token
 // is the whole of the authentication.
 func (a *API) requestHeaders(auth bool) http.Header {
+	_, token := a.credentials()
 	h := make(http.Header, 6)
 	h.Set("Content-Type", "application/json")
 	h.Set("iLink-App-Id", ILinkAppID)
@@ -102,8 +161,8 @@ func (a *API) requestHeaders(auth bool) http.Header {
 	h.Set("X-WECHAT-UIN", randomUIN())
 	if auth {
 		h.Set("AuthorizationType", "ilink_bot_token")
-		if a.token != "" {
-			h.Set("Authorization", "Bearer "+a.token)
+		if token != "" {
+			h.Set("Authorization", "Bearer "+token)
 		}
 	}
 	return h
@@ -147,7 +206,8 @@ func (a *API) do(ctx context.Context, method, path string, body any, out any, ti
 		reader = bytes.NewReader(raw)
 	}
 
-	endpoint := a.baseURL + "/" + strings.TrimLeft(path, "/")
+	baseURL, _ := a.credentials()
+	endpoint := baseURL + "/" + strings.TrimLeft(path, "/")
 	req, err := http.NewRequestWithContext(reqCtx, method, endpoint, reader)
 	if err != nil {
 		return fmt.Errorf("wechat: build %s request: %w", path, err)
@@ -165,7 +225,7 @@ func (a *API) do(ctx context.Context, method, path string, body any, out any, ti
 		return fmt.Errorf("wechat: read %s response: %w", path, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("wechat: %s http %d: %s", path, resp.StatusCode, truncate(string(raw), 400))
+		return &httpError{path: path, status: resp.StatusCode, body: string(raw)}
 	}
 	if out == nil {
 		return nil
@@ -194,7 +254,11 @@ func (a *API) Updates(ctx context.Context, buf string, timeout time.Duration) (*
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if isTimeout(err) {
+		// Only our own long-poll deadline is the normal "nothing yet" answer.
+		// A dial or TLS-handshake timeout is not: it means the request never
+		// reached the server, and mistaking it for a quiet batch spins this
+		// loop silently forever while not a single message can arrive.
+		if errors.Is(err, context.DeadlineExceeded) {
 			return &UpdatesResp{GetUpdatesBuf: buf}, nil
 		}
 		return nil, err
@@ -203,8 +267,32 @@ func (a *API) Updates(ctx context.Context, buf string, timeout time.Duration) (*
 }
 
 // SendMessage delivers one text message and returns the server message id.
+//
+// Transient failures are retried with the same client id: a lost reply is
+// invisible on this platform (there is nothing to patch and no delivery
+// receipt), so the only defence is to give the network more than one chance.
 func (a *API) SendMessage(ctx context.Context, to, contextToken, text string) (string, error) {
 	clientID := newClientID()
+	var lastErr error
+	for attempt := 1; attempt <= sendAttempts; attempt++ {
+		id, err := a.sendMessageOnce(ctx, clientID, to, contextToken, text)
+		if err == nil {
+			return id, nil
+		}
+		lastErr = err
+		if attempt == sendAttempts || !retryableSend(err) || ctx.Err() != nil {
+			break
+		}
+		a.logf("wechat: sendmessage failed (attempt %d/%d), retrying: %v", attempt, sendAttempts, err)
+		if !sleepCtx(ctx, sendRetryBackoff*time.Duration(attempt)) {
+			break
+		}
+	}
+	return "", lastErr
+}
+
+// sendMessageOnce posts one attempt of an outbound message.
+func (a *API) sendMessageOnce(ctx context.Context, clientID, to, contextToken, text string) (string, error) {
 	req := sendMessageReq{
 		Msg: outMessage{
 			ToUserID:     to,
@@ -221,8 +309,11 @@ func (a *API) SendMessage(ctx context.Context, to, contextToken, text string) (s
 		return "", err
 	}
 	if resp.Ret != 0 || resp.Errcode != 0 {
-		return "", fmt.Errorf("wechat: sendmessage ret=%d errcode=%d errmsg=%s",
-			resp.Ret, resp.Errcode, resp.Errmsg)
+		refused := &APIError{Op: "sendmessage", Ret: resp.Ret, Errcode: resp.Errcode, Errmsg: resp.Errmsg}
+		if resp.Ret == errStaleToken || resp.Errcode == errStaleToken {
+			return "", fmt.Errorf("%w: %v", ErrStaleToken, refused)
+		}
+		return "", refused
 	}
 	if id := idString(resp.MessageID); id != "" {
 		return id, nil
@@ -230,6 +321,27 @@ func (a *API) SendMessage(ctx context.Context, to, contextToken, text string) (s
 	// The server does not always echo an id back. The client id is just as good
 	// a handle for us, because nothing updates it afterwards anyway.
 	return clientID, nil
+}
+
+// retryableSend reports whether a sendmessage failure deserves another attempt.
+//
+// Two kinds do not: a business error (ret/errcode) is the server's considered
+// answer — a bad token stays bad — and a 4xx is a rejected request. Everything
+// else (a dropped connection, a timeout, a 5xx, a 429) is the network or the
+// edge misbehaving for a moment.
+func retryableSend(err error) bool {
+	if errors.Is(err, ErrStaleToken) {
+		return false
+	}
+	var refused *APIError
+	if errors.As(err, &refused) {
+		return false
+	}
+	var status *httpError
+	if errors.As(err, &status) {
+		return status.status >= 500 || status.status == http.StatusTooManyRequests
+	}
+	return true
 }
 
 // SendTyping shows or clears the "typing" indicator for a chat.
@@ -344,9 +456,10 @@ func isTimeout(err error) bool {
 // isGatewayTimeout recognises the 5xx that a proxy returns when it gives up on
 // a long poll before the origin answers.
 func isGatewayTimeout(err error) bool {
-	msg := err.Error()
-	for _, code := range []string{" http 520:", " http 522:", " http 524:", " http 504:"} {
-		if strings.Contains(msg, code) {
+	var status *httpError
+	if errors.As(err, &status) {
+		switch status.status {
+		case http.StatusGatewayTimeout, 520, 522, 524:
 			return true
 		}
 	}

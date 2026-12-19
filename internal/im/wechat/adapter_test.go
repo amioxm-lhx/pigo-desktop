@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -341,4 +342,113 @@ func peekPending(a *Adapter, chatID string) (chan im.Decision, bool) {
 	defer a.mu.Unlock()
 	ch, ok := a.pending[chatID]
 	return ch, ok
+}
+
+// waitForHeader waits until a getupdates request carrying want was observed.
+func waitForHeader(t *testing.T, mu *sync.Mutex, seen *[]string, want string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		found := false
+		for _, got := range *seen {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		mu.Unlock()
+		if found {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	all := append([]string(nil), (*seen)...)
+	mu.Unlock()
+	t.Fatalf("never saw a getupdates with %q; saw %v", want, all)
+}
+
+// TestRunResumesAfterRelogin replaces the token in the state file the way a QR
+// scan does. The polling loop must pick it up within seconds instead of idling
+// out the rest of the hour — an idle hour is indistinguishable from a bot that
+// simply stopped answering.
+func TestRunResumesAfterRelogin(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	fs := newFakeServer(t, map[string]http.HandlerFunc{
+		"/ilink/bot/getupdates": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			seen = append(seen, r.Header.Get("Authorization"))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"ret":-14,"errcode":-14,"errmsg":"stale"}`))
+		},
+	})
+
+	path := filepath.Join(t.TempDir(), "wechat.json")
+	if err := SaveState(path, State{Token: "old", BotID: "bot1", UserID: "u1", BaseURL: fs.URL}); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+	a, err := New(Config{
+		StatePath:           path,
+		BaseURL:             fs.URL,
+		LongPoll:            time.Second,
+		StaleTokenPause:     5 * time.Second,
+		TokenReloadInterval: 20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errc := make(chan error, 1)
+	go func() { errc <- a.Run(ctx, make(chan im.Inbound, 4)) }()
+
+	waitForHeader(t, &mu, &seen, "Bearer old", 5*time.Second)
+
+	// The operator re-paired: a fresh token lands in the state file.
+	if err := SaveState(path, State{Token: "new", BotID: "bot1", UserID: "u1", BaseURL: fs.URL}); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+	waitForHeader(t, &mu, &seen, "Bearer new", 5*time.Second)
+
+	cancel()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run returned %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop on cancel")
+	}
+}
+
+// TestRunStopsWithNeedsReloginWhenNobodyRepairs covers the failure that used to
+// look like a working channel: token dead, nothing arriving, no error anywhere.
+func TestRunStopsWithNeedsReloginWhenNobodyRepairs(t *testing.T) {
+	fs := newFakeServer(t, map[string]http.HandlerFunc{
+		"/ilink/bot/getupdates": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"ret":-14,"errcode":-14,"errmsg":"stale"}`))
+		},
+	})
+	a, err := New(Config{
+		Token:               "tok",
+		BaseURL:             fs.URL,
+		StatePath:           filepath.Join(t.TempDir(), "wechat.json"),
+		LongPoll:            time.Second,
+		StaleTokenPause:     60 * time.Millisecond,
+		TokenReloadInterval: 10 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.Run(ctx, make(chan im.Inbound, 4)); !errors.Is(err, ErrNeedsRelogin) {
+		t.Fatalf("Run returned %v, want ErrNeedsRelogin", err)
+	}
 }

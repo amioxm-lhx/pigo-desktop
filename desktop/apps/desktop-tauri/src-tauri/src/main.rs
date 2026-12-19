@@ -116,6 +116,9 @@ fn main() {
 
     let stocks_engine = stocks::StocksEngine::new(data_dir.clone());
     let remote_channel = Arc::new(remote_channel::RemoteChannel::new(data_dir.clone()));
+    // The channel is a child process; a crash must not leave it stopped until
+    // someone opens the settings page. The supervisor reaps and restarts it.
+    remote_channel::spawn_supervisor(remote_channel.clone());
     let app_state = Arc::new(state::AppState {
         data_dir,
         host,
