@@ -4115,3 +4115,28 @@ D193 和 D194。
   返回 200 条，两者都与 host-core 一致。Bash 有意保留自己的 30 KB 上限，不采用
   host-core 的 96 KB + spill 文件：CLI 的结果直接流入终端会话、每回合都要为上下文
   付费，而桌面可以把完整副本落盘再用一次调用读回。
+
+## 2026-12-18 — 跨端契约固化为夹具，技能导入遵循 CLI 口径
+
+- **跨端契约以 `contracts/` 夹具为准，两侧同时断言**。`tool-schemas.json`、
+  `budgets.json`、`mode-tools.json`、`compaction-record.json`、
+  `skill-limits.json` 由根模块与 `desktop/sidecar` 的 Go 测试、以及
+  `host-core` 的 `contract_tests.rs` 共同读取。工具参数面与预算以 host-core 为
+  权威，`skill-limits.json` 以 CLI 实现的 agentskills.io 规则为权威。任何
+  `host != cli` 的字段都必须带 `difference: {reason, decision}`。夹具位于仓库根，
+  因此 `desktop/` 不能再脱离仓库单独构建——这与 `desktop/sidecar/go.mod` 已有的
+  依赖方向一致（`replace github.com/smallnest/pigo => ../..`）。
+  `UPDATE_CONTRACTS=1 cargo test -p host-core contract` 只刷新由 host 派生的字段
+  （`properties`/`required` 与各项 `host` 值），手写键（`cliExtras`、
+  `difference`、`sidecarOwned`、`allowedExtra`）原样保留。
+- **导入的技能规范化为 CLI 可加载的形态**。桌面与 CLI 共用 `~/.agents/skills`，
+  但桌面过去把导入文件逐字节拷贝：`name: Review Notes`（大写、含空格）或中文名
+  原样落盘，CLI 直接跳过。现在导入会把名称 slug 化为 `^[a-z0-9-]+$`（最多 64
+  字节，空则回退父目录名、再回退哈希），要求必须带描述并截断到 1024 字节，且只
+  重写 frontmatter 的 `name`/`description` 两行——其余键与正文逐字节保留。代价是
+  明确的：导入技能的显示名会变成 slug（源文件仍保留原文），因为「CLI 静默丢弃」
+  更糟。桌面内新建的技能仍保留用户输入的名称，这一剩余差异继续在
+  `skill-limits.json` 中声明。
+- **Edit 继续作为已声明的差异**。host-core 用 `tag+ops`（hashline）寻址，CLI 保留
+  `old_string`/`new_string`/`replace_all`（审计 4.4）。把 hashline（约 2k 行
+  Rust）移植进 Go 工具属独立立项、未排期；夹具记录该豁免，避免被误判为漂移。

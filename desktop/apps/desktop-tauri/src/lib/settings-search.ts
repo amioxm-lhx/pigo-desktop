@@ -13,6 +13,7 @@ export type SettingsTabId =
   | "agent"
   | "skills"
   | "mcp"
+  | "aoci"
   | "channels"
   | "subagents"
   | "import"
@@ -166,6 +167,28 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.capabilityFilterProject",
       "extensions.mcp.test",
       "extensions.mcp.remove",
+    ],
+  },
+  {
+    id: "aoci",
+    labelKey: "settings.nav.aoci",
+    titleKey: "settings.aoci.title",
+    group: "agent",
+    keywordKeys: [
+      "settings.aoci.description",
+      "settings.aoci.binaryLabel",
+      "settings.aoci.binaryHint",
+      "settings.aoci.binaryPlaceholder",
+      "settings.aoci.chooseBinary",
+      "settings.aoci.useAuto",
+      "settings.aoci.versionLabel",
+      "settings.aoci.localeLabel",
+      "settings.aoci.localeHint",
+      "settings.aoci.recordLabel",
+      "settings.aoci.toolsHint",
+      "settings.aoci.projectScopeOnly",
+      "settings.aoci.resync",
+      "settings.aoci.openPanel",
     ],
   },
   {

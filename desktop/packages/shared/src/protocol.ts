@@ -5,7 +5,7 @@ export const SCHEMA_VERSION = 17 as const;
 // directory, executable and shortcut would make NSIS close the other app).
 export const APP_ID = "com.pi-agent-go.desktop";
 export const APP_NAME = "pigo-desktop";
-export const APP_VERSION = "0.14.9";
+export const APP_VERSION = "0.16.0";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -227,6 +227,15 @@ export const IPC = {
     mcpTest: "pi-desktop/mcp/test",
     mcpImport: "pi-desktop/mcp/import",
     mcpMarketSearch: "pi-desktop/mcp/market/search",
+    /** External AOCI cognition index: probe, reconcile, open its panel. */
+    aociStatus: "pi-desktop/aoci/status",
+    aociSync: "pi-desktop/aoci/sync",
+    aociSetPath: "pi-desktop/aoci/setPath",
+    aociPickBinary: "pi-desktop/aoci/pickBinary",
+    aociOpenPanel: "pi-desktop/aoci/openPanel",
+    aociInitialize: "pi-desktop/aoci/initialize",
+    aociVerify: "pi-desktop/aoci/verify",
+    aociSetLocale: "pi-desktop/aoci/setLocale",
     skillList: "pi-desktop/skill/list",
     skillCreate: "pi-desktop/skill/create",
     skillImport: "pi-desktop/skill/import",
@@ -288,24 +297,6 @@ export const IPC = {
     closeBehaviorSet: "pi-desktop/window/closeBehavior/set",
     menuRendererReady: "pi-desktop/menu/rendererReady",
     nativeMenuAction: "pi-desktop/menu/nativeAction",
-    // Repo Wiki (plan §9): shell-owned channels backed by `pigo repowiki`.
-    // They are not host-core proxy rows — the Tauri shell starts the child.
-    repowikiBuild: "pi-desktop/repowiki/build",
-    repowikiCancel: "pi-desktop/repowiki/cancel",
-    repowikiStatus: "pi-desktop/repowiki/status",
-    repowikiList: "pi-desktop/repowiki/list",
-    repowikiSearch: "pi-desktop/repowiki/search",
-    repowikiCard: "pi-desktop/repowiki/card",
-    repowikiBrief: "pi-desktop/repowiki/brief",
-    repowikiRefresh: "pi-desktop/repowiki/refresh",
-    repowikiRegisterMcp: "pi-desktop/repowiki/registerMcp",
-    repowikiExport: "pi-desktop/repowiki/export",
-    // P1/P2: guide pages, cross-root graph, user overlays and build jobs.
-    repowikiGuide: "pi-desktop/repowiki/guide",
-    repowikiGraph: "pi-desktop/repowiki/graph",
-    repowikiOverlay: "pi-desktop/repowiki/overlay",
-    repowikiJobs: "pi-desktop/repowiki/jobs",
-    filesOpenAtLine: "pi-desktop/files/openAtLine",
   },
   event: {
     pluginChanged: "pi-desktop/event/pluginChanged",
@@ -330,8 +321,6 @@ export const IPC = {
     plansChanged: "pi-desktop/plans/event/changed",
     providersOauth: "pi-desktop/providers/oauth/event",
     updatesState: "pi-desktop/updates/event/state",
-    repowikiBuildEvent: "pi-desktop/repowiki/event/build",
-    filesOpenAtLine: "pi-desktop/files/event/openAtLine",
   },
 } as const;
 

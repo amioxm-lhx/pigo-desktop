@@ -60,12 +60,14 @@ import {
 import { BrandLogo } from "./BrandLogo";
 import { NotificationCenter } from "./NotificationCenter";
 import { ProjectEditDialog } from "./ProjectEditDialog";
+import { ProjectCognitionDialog } from "./ProjectCognitionDialog";
 import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
 import { useUpdateState } from "../hooks/use-update-state";
 import {
   IconArchive,
   IconArchiveRestore,
+  IconDatabase,
   IconArrowUpDown,
   IconPlug,
   IconBranch,
@@ -274,6 +276,12 @@ export function Sidebar({
     groupId?: string;
     roots?: ProjectGroupRoot[];
     legacy?: boolean;
+  } | null>(null);
+  // AOCI index dialog: the index belongs to one repository, so the entry sits
+  // on that project's row menu rather than in the app Settings.
+  const [cognitionFor, setCognitionFor] = useState<{
+    path: string;
+    name: string;
   } | null>(null);
   const [durableProjects, setDurableProjects] = useState<ProjectGroupRecord[]>([]);
   const [deleteProjectFor, setDeleteProjectFor] = useState<{
@@ -1980,6 +1988,18 @@ export function Sidebar({
             <button
               type="button"
               role="menuitem"
+              data-action="project-cognition"
+              onClick={() => {
+                closeMenus(false);
+                setCognitionFor({ path: entry.path, name: entry.name });
+              }}
+            >
+              <IconDatabase size={14} />
+              {t("project.cognition", { defaultValue: "Cognition index" })}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
               data-action="toggle-project-pin"
               onClick={() => toggleProjectPin(entry)}
             >
@@ -2306,6 +2326,13 @@ export function Sidebar({
           onClose={() => setRenameFor(null)}
           onSave={(title) => renameSession(renameFor.id, title)}
           onError={reportError}
+        />
+      ) : null}
+      {cognitionFor ? (
+        <ProjectCognitionDialog
+          projectPath={cognitionFor.path}
+          projectName={cognitionFor.name}
+          onClose={() => setCognitionFor(null)}
         />
       ) : null}
       {editProjectFor ? (

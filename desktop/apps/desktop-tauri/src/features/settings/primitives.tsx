@@ -17,14 +17,21 @@ import { Input, Select, cx } from "../../components/ui";
 export function SettingsRow({
   title,
   description,
+  wide = false,
   children,
 }: {
   title: string;
   description?: ReactNode;
+  /**
+   * Let the control column take the row's spare width instead of the 240px
+   * cap. For rows that edit a path with actions beside it: a capped control
+   * squeezes the field to a few characters and wraps button labels.
+   */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="settings-row">
+    <div className={cx("settings-row", wide && "is-wide-control")}>
       <div className="settings-row-copy">
         <div className="settings-row-title">{title}</div>
         {description ? <div className="settings-row-desc">{description}</div> : null}

@@ -1,0 +1,63 @@
+{
+  "$comment": "authority: internal/runtime/skills.go::validateSkillName (agentskills.io spec). host counts characters (rune), the CLI counts bytes; see each field's unit.",
+  "fields": {
+    "nameMax": {
+      "host": 120,
+      "cli": 64,
+      "unit": "host=chars/cli=bytes",
+      "difference": {
+        "reason": "the CLI rejects names over 64 bytes and skips the file; the desktop clips to 120 runes and accepts",
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)"
+      }
+    },
+    "namePattern": {
+      "host": null,
+      "cli": "^[a-z0-9-]+$",
+      "difference": {
+        "reason": "the desktop does not validate the character set, so uppercase, underscore, or CJK names land on disk",
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)"
+      }
+    },
+    "nameHyphenRules": {
+      "host": null,
+      "cli": "no-leading/no-trailing/no-double-hyphen",
+      "difference": {
+        "reason": "the desktop has no hyphen rules",
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)"
+      }
+    },
+    "descriptionRequired": {
+      "host": false,
+      "cli": true,
+      "difference": {
+        "reason": "the CLI skips a skill without a description; the desktop treats it as optional",
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)"
+      }
+    },
+    "descriptionMax": {
+      "host": 400,
+      "cli": 1024,
+      "unit": "host=chars/cli=bytes",
+      "difference": {
+        "reason": "the desktop truncates to 400 runes; the CLI rejects descriptions over 1024 bytes",
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)"
+      }
+    },
+    "maxSkills": {
+      "host": 128,
+      "cli": null,
+      "difference": {
+        "reason": "the CLI has no limit on the number of skills in a directory; the desktop registry caps at 128",
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)"
+      }
+    },
+    "maxBytes": {
+      "host": 131072,
+      "cli": null,
+      "difference": {
+        "reason": "the desktop caps one skill document at 128KiB (MAX_SKILL_BYTES); the CLI has no size limit",
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)"
+      }
+    }
+  }
+}

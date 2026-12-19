@@ -258,9 +258,14 @@ the manifest still validates, nothing reaches the prompt.
 **MCP tools** (`mcp.server.local` / `mcp.server.remote`) — discovered tools are
 registered under the same `plugin_*` namespace as hand-written plugin tools and
 therefore inherit the tool timeout, the audit trail, and the per-plugin disable
-switch. They are always registered at `risk: "medium"`: their schema and
-description come from a third-party server, so the host cannot trust a
-self-declared risk level. At most 64 tools per server and 8 servers per plugin.
+switch. A server never declares its own risk: the schema and description come
+from a third-party server, so a self-declared level is not trustworthy. The
+desktop runner therefore assigns `risk: "medium"` to every discovered tool,
+with one reviewed exception: AOCI's read-only tools (`aoci_rules`,
+`aoci_overview`) are `risk: "low"` so consulting the cognition index does not
+prompt for approval on every query. AOCI's writing tool and any tool an upstream
+version adds stay medium until that constant table in `mcp.rs` is extended. At
+most 64 tools per server and 8 servers per plugin.
 
 Plan is an additional host policy boundary for agent tools:
 

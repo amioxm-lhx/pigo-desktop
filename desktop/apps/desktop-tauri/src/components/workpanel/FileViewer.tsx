@@ -16,7 +16,6 @@ import {
   type LineCache,
 } from "../../lib/shiki";
 import { IconExternal, IconFileText } from "../icons";
-import { useRevealRange, type RevealRange } from "../../lib/repowiki";
 import { WorkTabEmpty } from "./WorkTabEmpty";
 
 const VIEWER_LINE_CAP = 5000;
@@ -116,24 +115,11 @@ function useThemeMode(): "light" | "dark" {
 function HighlightedText({
   path,
   content,
-  reveal,
 }: {
   path: string;
   content: string;
-  /** Evidence range to highlight and scroll into view (plan §9). */
-  reveal?: RevealRange;
 }) {
   const preRef = useRef<HTMLPreElement>(null);
-
-  // Re-scroll on every nonce: clicking the same evidence twice must still
-  // bring the row back into view after the user has scrolled away.
-  useEffect(() => {
-    if (!reveal || !preRef.current) return;
-    const row = preRef.current.querySelector<HTMLElement>(
-      `[data-line="${reveal.startLine}"]`,
-    );
-    row?.scrollIntoView({ block: "center" });
-  }, [reveal]);
 
   const mode = useThemeMode();
   const highlightVersion = useSyncExternalStore(
@@ -179,13 +165,9 @@ function HighlightedText({
   return (
     <pre className="file-viewer-code" ref={preRef}>
       {rows.map((row) => {
-        const highlighted =
-          reveal &&
-          row.gutter >= reveal.startLine &&
-          row.gutter <= reveal.endLine;
         return (
           <div
-            className={`file-viewer-line${highlighted ? " is-revealed" : ""}`}
+            className="file-viewer-line"
             data-line={row.gutter}
             key={row.key}
           >
@@ -223,7 +205,6 @@ export function FileViewer({
   const [openedPath, setOpenedPath] = useState(path);
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const groupRoots = useAppStore((s) => s.projectGroupRoots);
-  const reveal = useRevealRange(path);
 
   // The header names the file once; the muted hint is its containing folder,
   // which is empty for a root-level file and would only repeat the name.
@@ -297,7 +278,6 @@ export function FileViewer({
           <HighlightedText
             path={path}
             content={file.content ?? ""}
-            reveal={reveal}
           />
         ) : file.kind === "image" ? (
           <div className="file-viewer-image">

@@ -113,6 +113,8 @@
 
 **建议**：直接删除这两个函数及其注释。
 
+> **2026-12-18 更正**：本节复核为误判。`desktop/sidecar/internal/runtime/session.go:105-106` 与 `session.go:718`（`matchProvider`）仍在调用这两个 wrapper，`provider_test.go:103-142` 也以它们为被测对象。处置：保留，不删。
+
 ### 4.4 Edit 未移植 —— 可接受
 
 `edit` 仍为 `old_string/new_string/replace_all`，未移植 host-core 的 `tag+ops` hashline 机制。这是报告 v2.4 **明示**的已知差异（移植成本远高于其余四项，需单独立项），不计为遗漏。

@@ -1,5 +1,5 @@
 // Package providercfg holds the neutral provider configuration shared by the
-// Repo Wiki CLI (which receives it as one stdin JSON object) and the desktop
+// CLI surfaces (which receive it as one stdin JSON object) and the desktop
 // sidecar (which has an equivalent protocol.ProviderConfig row). Keeping the
 // shape here lets the sidecar contract test prove the two never drift
 // (plan §2.3 constraint 5 / §13 "Provider 契约").
@@ -45,7 +45,7 @@ type Config struct {
 	Headers                 map[string]string `json:"headers,omitempty"`
 }
 
-// Build decodes the `provider` object of a Repo Wiki BuildInput. Re-marshaling
+// Build decodes the `provider` object of a structured CLI input. Re-marshaling
 // through JSON keeps nested modelConfig/headers and numeric fields correct for
 // both map[string]any (CLI) and json.Number producers.
 func Build(raw map[string]any) (Config, error) {
@@ -64,7 +64,7 @@ func Build(raw map[string]any) (Config, error) {
 }
 
 // Validate reports whether the config can drive a model call. An empty config
-// is valid: Repo Wiki then stays in --no-llm / structure-only mode.
+// is valid: the caller then runs without a model.
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.ModelID) == "" {
 		return fmt.Errorf("providercfg: modelId is required when a provider is supplied")
