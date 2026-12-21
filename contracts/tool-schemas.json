@@ -1,0 +1,103 @@
+{
+  "$comment": "authority: desktop/crates/host-core/src/tools/mod.rs::builtin_tool_defs. The host (Rust) side owns the parameter surface; the CLI (Go) side aligns to it. Manual keys (cliExtras, difference, sidecarOwned) are never rewritten by the generator.",
+  "pairs": [
+    {
+      "cli": "read",
+      "cliExtras": [],
+      "host": "Read",
+      "properties": [
+        "limit",
+        "offset",
+        "path"
+      ],
+      "required": [
+        "path"
+      ]
+    },
+    {
+      "cli": "find",
+      "cliExtras": [
+        "glob"
+      ],
+      "host": "Glob",
+      "properties": [
+        "limit",
+        "path",
+        "pattern"
+      ],
+      "required": [
+        "pattern"
+      ]
+    },
+    {
+      "cli": "grep",
+      "cliExtras": [
+        "glob"
+      ],
+      "host": "Grep",
+      "properties": [
+        "caseInsensitive",
+        "headLimit",
+        "include",
+        "outputMode",
+        "path",
+        "pattern"
+      ],
+      "required": [
+        "pattern"
+      ]
+    },
+    {
+      "cli": "write",
+      "cliExtras": [],
+      "host": "Write",
+      "properties": [
+        "content",
+        "path"
+      ],
+      "required": [
+        "content",
+        "path"
+      ]
+    },
+    {
+      "cli": "bash",
+      "cliExtras": [
+        "run_in_background",
+        "timeoutMs",
+        "timeout_ms"
+      ],
+      "host": "Bash",
+      "properties": [
+        "command"
+      ],
+      "required": [
+        "command"
+      ]
+    },
+    {
+      "cli": "edit",
+      "difference": {
+        "decision": "audit 4.4; decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)",
+        "reason": "host-core addresses lines with tag+ops (hashline); the CLI exposes path/old_string/new_string/replace_all"
+      },
+      "host": "Edit",
+      "incompatible": true
+    }
+  ],
+  "sidecarOwned": [
+    {
+      "assertedBy": [
+        "root-go",
+        "sidecar"
+      ],
+      "properties": [
+        "id"
+      ],
+      "required": [
+        "id"
+      ],
+      "tool": "Skill"
+    }
+  ]
+}

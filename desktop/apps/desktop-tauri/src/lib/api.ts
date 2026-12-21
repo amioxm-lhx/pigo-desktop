@@ -1,18 +1,4 @@
 import type {
-  RepoWikiBuildResult,
-  RepoWikiBriefResult,
-  RepoWikiCard,
-  RepoWikiExportResult,
-  RepoWikiGuideBody,
-  RepoWikiGuideList,
-  RepoWikiGraphResult,
-  RepoWikiJobsResult,
-  RepoWikiListResult,
-  RepoWikiOverlayList,
-  RepoWikiSearchResult,
-  RepoWikiStatus,
-} from "./repowiki";
-import type {
   ActivationScope,
   AgentCapabilityQuery,
   AgentEventEnvelope,
@@ -57,6 +43,9 @@ import type {
   McpCatalogEntry,
   SkillCatalogEntry,
   ModelInfo,
+  AociInitializeResult,
+  AociStatus,
+  AociVerifyResult,
   McpServerInput,
   McpServerRecord,
   McpServerStatus,
@@ -796,6 +785,57 @@ export const api = {
       { query, sources, ...options },
     ),
 
+  // --- AOCI cognition index (user-installed binary) -------------------------
+  /**
+   * State of one project's index. `projectPath` names the row the user opened
+   * from; without it the shell uses the open workspace.
+   */
+  aociStatus: (projectPath?: string) =>
+    invoke<AociStatus>(IPC.invoke.aociStatus, projectPath ? { projectPath } : {}),
+  /** Reconcile the project's AOCI MCP record with the index on disk. */
+  syncAociIndex: (options?: { recheck?: boolean; projectPath?: string }) =>
+    invoke<AociStatus>(IPC.invoke.aociSync, options ?? {}),
+  /**
+   * Save the binary path; an empty string returns to auto-detect. The shell
+   * re-probes and re-registers the named project's record before answering.
+   */
+  setAociPath: (path: string, projectPath?: string) =>
+    invoke<AociStatus>(
+      IPC.invoke.aociSetPath,
+      projectPath ? { path, projectPath } : { path },
+    ),
+  /** Native file picker; the dialog saves the answer through `setAociPath`. */
+  pickAociBinary: () =>
+    invoke<{ canceled: boolean; path?: string }>(IPC.invoke.aociPickBinary),
+  /** Open the official panel (`aoci ui --detach`) in the system browser. */
+  openAociPanel: (projectPath?: string) =>
+    invoke<{ ok: boolean; url: string }>(
+      IPC.invoke.aociOpenPanel,
+      projectPath ? { projectPath } : {},
+    ),
+  /**
+   * Create the index skeleton and its baseline (`init` + `scan`). An existing
+   * baseline comes back as `blocked: "baseline"` rather than an error: it has
+   * to be updated through the MCP tools, not rescanned.
+   */
+  initializeAoci: (projectPath?: string, locale?: string) =>
+    invoke<AociInitializeResult>(IPC.invoke.aociInitialize, {
+      ...(projectPath ? { projectPath } : {}),
+      ...(locale ? { locale } : {}),
+    }),
+  /** `aoci verify` + `aoci check`: the machine's answer on alignment. */
+  verifyAoci: (projectPath?: string) =>
+    invoke<AociVerifyResult>(
+      IPC.invoke.aociVerify,
+      projectPath ? { projectPath } : {},
+    ),
+  /** Persist the language `init` writes into the committed index files. */
+  setAociLocale: (locale: string, projectPath?: string) =>
+    invoke<AociStatus>(IPC.invoke.aociSetLocale, {
+      locale,
+      ...(projectPath ? { projectPath } : {}),
+    }),
+
   // --- Skill market ----------------------------------------------------------
   searchSkillMarket: (query: string, sources: { id: string; name: string; url: string }[]) =>
     invoke<{ entries: SkillCatalogEntry[]; failedSources?: string[] }>(
@@ -1250,94 +1290,5 @@ export const api = {
   onPluginLauncherShown: (listener: () => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.pluginLauncherShown, () => listener());
-  },
-
-  // ── Repo Wiki (plan §9) ────────────────────────────────────────────────
-  // These channels are served by the Tauri shell, which starts short-lived
-  // `pigo repowiki ...` children; they are not host-core proxy rows.
-  repowikiBuild: (params: {
-    roots?: string[];
-    root?: string;
-    noLLM?: boolean;
-    semantic?: boolean;
-    privacyConsent?: boolean;
-    providerId?: string;
-    modelId?: string;
-    maxTokens?: number;
-  }) => invoke<RepoWikiBuildResult>(IPC.invoke.repowikiBuild, params),
-  repowikiCancel: (params: { roots?: string[]; root?: string }) =>
-    invoke<{ cancelled: boolean }>(IPC.invoke.repowikiCancel, params),
-  repowikiStatus: (params: { roots?: string[]; root?: string }) =>
-    invoke<RepoWikiStatus>(IPC.invoke.repowikiStatus, params),
-  repowikiList: (params: { roots?: string[]; root?: string }) =>
-    invoke<RepoWikiListResult>(IPC.invoke.repowikiList, params),
-  repowikiSearch: (params: {
-    roots?: string[];
-    root?: string;
-    query: string;
-  }) => invoke<RepoWikiSearchResult>(IPC.invoke.repowikiSearch, params),
-  repowikiCard: (params: { roots?: string[]; root?: string; unit: string }) =>
-    invoke<RepoWikiCard>(IPC.invoke.repowikiCard, params),
-  repowikiBrief: (params: { roots?: string[]; root?: string }) =>
-    invoke<RepoWikiBriefResult>(IPC.invoke.repowikiBrief, params),
-  repowikiRefresh: (params: {
-    roots?: string[];
-    root?: string;
-    projectPath?: string;
-  }) => invoke<RepoWikiBriefResult>(IPC.invoke.repowikiRefresh, params),
-  repowikiRegisterMcp: (params: {
-    roots?: string[];
-    root?: string;
-    projectPath: string;
-  }) => invoke<unknown>(IPC.invoke.repowikiRegisterMcp, params),
-  repowikiExport: (params: {
-    roots?: string[];
-    root?: string;
-    out: string;
-  }) => invoke<RepoWikiExportResult>(IPC.invoke.repowikiExport, params),
-  // P1/P2: guide pages, cross-root graph, overlays and jobs.
-  repowikiGuideList: (params: { roots?: string[]; root?: string }) =>
-    invoke<RepoWikiGuideList>(IPC.invoke.repowikiGuide, params),
-  repowikiGuide: (params: { roots?: string[]; root?: string; slug: string }) =>
-    invoke<RepoWikiGuideBody>(IPC.invoke.repowikiGuide, { ...params, json: true }),
-  repowikiGraph: (params: { roots?: string[]; root?: string; out?: string }) =>
-    invoke<RepoWikiGraphResult>(IPC.invoke.repowikiGraph, params),
-  repowikiOverlays: (params: { roots?: string[]; root?: string }) =>
-    invoke<RepoWikiOverlayList>(IPC.invoke.repowikiOverlay, {
-      ...params,
-      op: "list",
-    }),
-  repowikiOverlayStale: (params: { roots?: string[]; root?: string }) =>
-    invoke<RepoWikiOverlayList>(IPC.invoke.repowikiOverlay, {
-      ...params,
-      op: "stale",
-    }),
-  repowikiOverlaySet: (params: {
-    roots?: string[];
-    root?: string;
-    unit: string;
-    text: string;
-    sourceHash?: string;
-  }) =>
-    invoke<unknown>(IPC.invoke.repowikiOverlay, { ...params, op: "set" }),
-  repowikiOverlayDelete: (params: {
-    roots?: string[];
-    root?: string;
-    unit: string;
-  }) =>
-    invoke<unknown>(IPC.invoke.repowikiOverlay, { ...params, op: "delete" }),
-  repowikiJobs: (params: { roots?: string[]; root?: string; job?: string }) =>
-    invoke<RepoWikiJobsResult>(IPC.invoke.repowikiJobs, params),
-  filesOpenAtLine: (params: {
-    path: string;
-    root?: string;
-    startLine: number;
-    endLine: number;
-  }) => invoke(IPC.invoke.filesOpenAtLine, params),
-  onRepoWikiBuild: (listener: (event: unknown) => void) => {
-    if (!window.piDesktop?.on) return () => undefined;
-    return window.piDesktop.on(IPC.event.repowikiBuildEvent, (payload) =>
-      listener(payload),
-    );
   },
 };

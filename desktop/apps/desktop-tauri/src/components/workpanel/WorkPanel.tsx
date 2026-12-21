@@ -14,12 +14,12 @@ import {
   isKnownWorkPanelTab,
   parsePluginViewRef,
   pluginWorkPanelTab,
-  repoWikiWorkPanelTab,
   toolWorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import { pluginViewIcon, pluginViewInitial } from "../../lib/plugin-view-icons";
 import { useAppStore } from "../../stores/app-store";
 import type { WorkPanelTab } from "../../stores/app-store";
+import { api } from "../../lib/api";
 import { cx } from "../ui";
 import { TooltipButton } from "../ui";
 import type { IconProps } from "../icons";
@@ -40,7 +40,6 @@ import { ReviewTab } from "./ReviewTab";
 import { FilesTab } from "./FilesTab";
 import { FileViewer } from "./FileViewer";
 import { PluginViewTab } from "./PluginViewTab";
-import { RepoWikiTab } from "./RepoWikiTab";
 import { SubagentPanel } from "./SubagentPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
 import {
@@ -57,7 +56,6 @@ const TAB_ICONS = {
   file: IconFileText,
   files: IconFolder,
   plugin: IconPlug,
-  repowiki: IconBookOpen,
 } as const;
 
 type WorkPanelResizeState = {
@@ -71,7 +69,10 @@ type WorkPanelResizeState = {
 
 type WorkPanelTool = {
   id: string;
-  tab: WorkPanelTab;
+  /** Panel tab this row opens. Rows with an action open nothing. */
+  tab?: WorkPanelTab;
+  /** Runs instead of opening a tab (host-owned commands such as AOCI). */
+  action?: () => void;
   label: string;
   icon: ComponentType<IconProps> | null;
   initial?: string;
@@ -94,7 +95,6 @@ function tabLabel(
   }
   // Host-owned panel: no translation key exists yet, keep the product name
   // stable across locales (same as the Browser host view above).
-  if (tab.kind === "repowiki") return "Repo Wiki";
   if (tab.kind === "new") return t("panel.new.title");
   if (tab.kind === "files") return t("panel.tabs.file");
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
@@ -105,6 +105,7 @@ function tabLabel(
 function workPanelTools(
   t: (key: string) => string,
   pluginViews: PluginViewMeta[],
+  openCognition: () => void,
 ): WorkPanelTool[] {
   // Review is the only host-owned launcher. Files, Browser, and every future
   // tool are plugin-contributed views, so their list stays data-driven.
@@ -114,13 +115,6 @@ function workPanelTools(
       tab: toolWorkPanelTab("review"),
       label: t("panel.tabs.review"),
       icon: IconDiff,
-    },
-    {
-      id: "repowiki",
-      tab: repoWikiWorkPanelTab(),
-      label: "Repo Wiki",
-      icon: IconBookOpen,
-      description: "Repository structure cards, search and evidence",
     },
     ...pluginViews.map((view) => {
       const Icon = pluginViewIcon(view.icon);
@@ -133,6 +127,15 @@ function workPanelTools(
         description: view.pluginName,
       };
     }),
+    // The cognition index is external tooling with its own UI, so this row is
+    // a command rather than a tab: it opens the official panel in the system
+    // browser. A missing binary or index answers with the exact next step.
+    {
+      id: "cognition",
+      action: openCognition,
+      label: t("panel.aoci.label"),
+      icon: IconBookOpen,
+    },
   ];
 }
 
@@ -198,9 +201,39 @@ export function WorkPanel({
   const openNewWorkPanelTab = useAppStore((s) => s.openNewWorkPanelTab);
   const replaceWorkPanelTab = useAppStore((s) => s.replaceWorkPanelTab);
   const setWidth = useAppStore((s) => s.setWorkPanelWidth);
+  const showToast = useAppStore((s) => s.showToast);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const treeTab = tabs.find((tab) => tab.kind === "files") ?? null;
-  const tools = workPanelTools(t, pluginViews);
+
+  // The cognition index is the official binary's panel, so the entry's only
+  // job is to say precisely why it cannot open it yet.
+  const openCognition = useCallback(() => {
+    void (async () => {
+      const health = await api.aociStatus().catch(() => null);
+      if (!health?.installed) {
+        showToast(t("panel.aoci.missing"), { variant: "error", duration: 0 });
+        return;
+      }
+      if (!health.versionOk) {
+        showToast(t("panel.aoci.oldVersion", { detail: health.version ?? "" }), {
+          variant: "error",
+          duration: 0,
+        });
+        return;
+      }
+      if (!health.projectEnabled) {
+        showToast(t("panel.aoci.noIndex"), { variant: "error", duration: 0 });
+        return;
+      }
+      try {
+        await api.openAociPanel();
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        showToast(t("panel.aoci.failed", { detail }), { variant: "error" });
+      }
+    })();
+  }, [showToast, t]);
+  const tools = workPanelTools(t, pluginViews, openCognition);
 
   const [panelDragWidth, setPanelDragWidth] = useState<number | null>(null);
   const panelResizeState = useRef<WorkPanelResizeState | null>(null);
@@ -269,13 +302,19 @@ export function WorkPanel({
 
   const selectTool = useCallback(
     (item: WorkPanelTool, sourceTabId?: string) => {
-      if (sourceTabId) {
-        replaceWorkPanelTab(sourceTabId, item.tab);
+      if (item.action) {
+        item.action();
         return;
       }
-      const existing = tabs.find((tab) => tab.id === item.tab.id);
+      const tab = item.tab;
+      if (!tab) return;
+      if (sourceTabId) {
+        replaceWorkPanelTab(sourceTabId, tab);
+        return;
+      }
+      const existing = tabs.find((candidate) => candidate.id === tab.id);
       if (existing) activateTab(existing.id);
-      else openWorkPanelTab(item.tab);
+      else openWorkPanelTab(tab);
     },
     [activateTab, openWorkPanelTab, replaceWorkPanelTab, tabs],
   );
@@ -601,16 +640,6 @@ export function WorkPanel({
               aria-labelledby={`work-panel-tab-${activeTab.id}`}
             >
               <ReviewTab />
-            </div>
-          )}
-          {!subagentPanel && activeTab?.kind === "repowiki" && (
-            <div
-              id={`work-panel-surface-${activeTab.id}`}
-              className="work-panel-tabpane"
-              role="tabpanel"
-              aria-labelledby={`work-panel-tab-${activeTab.id}`}
-            >
-              <RepoWikiTab />
             </div>
           )}
           {!subagentPanel && activeTab?.kind === "file" && (

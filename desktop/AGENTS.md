@@ -19,6 +19,11 @@ Optimize for:
 
 ---
 
+> Repository layout: the cross-surface contract fixtures in the repository-root
+> `contracts/` directory are embedded at compile time (`include_str!`), and
+> `sidecar/go.mod` replaces the root module with `../..`. `desktop/` therefore
+> cannot be built or tested as a standalone tree; check out the whole monorepo.
+
 ## 1. Read Before You Change
 
 Before implementation, read:

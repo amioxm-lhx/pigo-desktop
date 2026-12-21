@@ -9,10 +9,16 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const MAX_SKILLS: usize = 128;
+pub(crate) const MAX_SKILLS: usize = 128;
 pub const MAX_SKILL_BYTES: usize = 128 * 1024;
-const MAX_NAME_CHARS: usize = 120;
-const MAX_DESCRIPTION_CHARS: usize = 400;
+pub(crate) const MAX_NAME_CHARS: usize = 120;
+pub(crate) const MAX_DESCRIPTION_CHARS: usize = 400;
+/// Name/description bounds the CLI applies to the same `~/.agents/skills`
+/// directory (agentskills.io spec): a slug of at most 64 bytes and a required
+/// description of at most 1024 bytes. Imported documents have to satisfy them or
+/// the CLI silently skips the file the desktop just wrote.
+pub(crate) const MAX_SKILL_NAME_BYTES: usize = 64;
+pub(crate) const MAX_SKILL_DESCRIPTION_BYTES: usize = 1024;
 const SKILL_KIND: &str = "skills";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -86,6 +92,120 @@ fn render_document(name: &str, description: Option<&str>, body: &str) -> String 
 
 fn default_body(name: &str) -> String {
     format!("# {name}\n\nDescribe the steps the agent should follow when this skill applies.\n")
+}
+
+/// Clip a description to the desktop display bound and the CLI byte bound.
+/// Rune-count clipping alone can exceed 1024 bytes for CJK text, and the CLI
+/// reads the same directory, so the byte bound has to be applied as well.
+fn clip_skill_description(value: &str) -> String {
+    let clipped = clip(value, MAX_DESCRIPTION_CHARS);
+    if clipped.len() <= MAX_SKILL_DESCRIPTION_BYTES {
+        return clipped;
+    }
+    let mut end = MAX_SKILL_DESCRIPTION_BYTES;
+    while end > 0 && !clipped.is_char_boundary(end) {
+        end -= 1;
+    }
+    clipped[..end].trim_end().to_string()
+}
+
+/// Imported documents come from other tools, so their name is not guaranteed to
+/// be a valid Agent Skills slug. Normalize it instead of rejecting the import:
+/// the CLI only loads `^[a-z0-9-]+$` names of at most 64 bytes.
+fn normalize_imported_name(raw: &str, source: &Path) -> String {
+    let slug = slugify(raw, MAX_SKILL_NAME_BYTES);
+    if !slug.is_empty() {
+        return slug;
+    }
+    let from_path = slugify(&path_stem_for_id(source), MAX_SKILL_NAME_BYTES);
+    if !from_path.is_empty() && from_path != "skill" {
+        return from_path;
+    }
+    capability_id(raw, source, MAX_SKILL_NAME_BYTES)
+}
+
+fn one_line(value: &str) -> String {
+    value.replace(['\n', '\r'], " ")
+}
+
+/// Byte ranges of a leading `---` frontmatter block: the first field line and
+/// the closing delimiter line. Mirrors `parse_front_matter`'s shape detection.
+fn front_matter_bounds(text: &str) -> Option<(usize, usize)> {
+    let mut offset = 0;
+    let mut fields_start = None;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_end_matches(['\n', '\r']).trim_end();
+        match fields_start {
+            None => {
+                if trimmed != "---" {
+                    return None;
+                }
+                fields_start = Some(offset + line.len());
+            }
+            Some(start) => {
+                if trimmed == "---" {
+                    return Some((start, offset));
+                }
+            }
+        }
+        offset += line.len();
+    }
+    None
+}
+
+/// Rewrite only the frontmatter `name`/`description` lines and leave the rest of
+/// the document byte-for-byte intact: the body and sibling keys (`allowed-tools`,
+/// `model`, …) are the user's content and still apply.
+fn rewrite_imported_document(raw: &str, name: &str, description: &str) -> String {
+    // `parse_front_matter` strips a leading BOM for parsing; do the same here so
+    // the rewritten file does not carry one in the middle of the document.
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let description = one_line(description);
+    let Some((fields_start, closing_start)) = front_matter_bounds(raw) else {
+        let mut out = String::from("---\n");
+        out.push_str(&format!("name: {}\n", one_line(name)));
+        out.push_str(&format!("description: {description}\n"));
+        out.push_str("---\n");
+        out.push_str(raw);
+        return out;
+    };
+    let mut out = String::with_capacity(raw.len() + name.len() + description.len());
+    out.push_str(&raw[..fields_start]);
+    let mut wrote_name = false;
+    let mut wrote_description = false;
+    let mut skip_block = false;
+    for line in raw[fields_start..closing_start].split_inclusive('\n') {
+        // Indented lines belong to the key above them; a rewritten key's block
+        // scalar or nested map has to go with it.
+        if skip_block && (line.starts_with(' ') || line.starts_with('\t')) {
+            continue;
+        }
+        skip_block = false;
+        let key = line
+            .split_once(':')
+            .map(|(key, _)| key.trim().to_lowercase());
+        match key.as_deref() {
+            Some("name") => {
+                out.push_str(&format!("name: {}\n", one_line(name)));
+                wrote_name = true;
+                skip_block = true;
+            }
+            Some("description") => {
+                out.push_str(&format!("description: {description}\n"));
+                wrote_description = true;
+                skip_block = true;
+            }
+            _ => out.push_str(line),
+        }
+    }
+    if !wrote_name {
+        out.push_str(&format!("name: {}\n", one_line(name)));
+    }
+    if !wrote_description {
+        out.push_str(&format!("description: {description}\n"));
+    }
+    out.push_str(&raw[closing_start..]);
+    out
 }
 
 fn level_and_project(input: &UserSkillInput) -> Result<(CapabilityLevel, Option<String>)> {
@@ -302,7 +422,7 @@ impl UserSkillRegistry {
         let description = input
             .description
             .as_deref()
-            .map(|value| clip(value, MAX_DESCRIPTION_CHARS))
+            .map(clip_skill_description)
             .filter(|value| !value.is_empty());
         let document = render_document(&name, description.as_deref(), &body);
         if document.len() > MAX_SKILL_BYTES {
@@ -337,10 +457,20 @@ impl UserSkillRegistry {
             bail!("SKILL_INVALID: document is empty");
         }
         let fallback = path_stem_for_id(&source_path);
-        let name = clip(
-            front.get("name").map(String::as_str).unwrap_or(&fallback),
-            MAX_NAME_CHARS,
-        );
+        let raw_name = front.get("name").map(String::as_str).unwrap_or(&fallback);
+        // The document was authored elsewhere, so its name may be anything the
+        // other tool accepts. Normalize it to a slug instead of rejecting the
+        // import: the CLI shares this directory and only loads valid slugs.
+        let name = normalize_imported_name(raw_name, &source_path);
+        let description = front
+            .get("description")
+            .map(|value| clip_skill_description(value))
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "SKILL_INVALID: skill documents need a description (max {MAX_SKILL_DESCRIPTION_BYTES} bytes); the CLI skips entries without one"
+                )
+            })?;
         let id = input
             .id
             .as_deref()
@@ -361,8 +491,14 @@ impl UserSkillRegistry {
         let directory = capability_dir(level, project_path.as_deref(), "skills")?;
         fs::create_dir_all(&directory)?;
         let target = directory.join(format!("{id}.md"));
-        fs::copy(&source_path, &target)
-            .with_context(|| format!("copy {} to {}", source_path.display(), target.display()))?;
+        // Rewrite the frontmatter instead of copying the bytes verbatim: the file
+        // that lands on disk has to match what the desktop shows and what the CLI
+        // accepts. Everything outside name/description is preserved.
+        let document = rewrite_imported_document(&raw, &name, &description);
+        if document.len() > MAX_SKILL_BYTES {
+            bail!("SKILL_INVALID: document exceeds {MAX_SKILL_BYTES} bytes");
+        }
+        fs::write(&target, document).with_context(|| format!("write {}", target.display()))?;
         if input.enabled == Some(false) {
             self.state
                 .set_enabled(SKILL_KIND, level, &id, project_path.as_deref(), false)?;
@@ -392,7 +528,7 @@ impl UserSkillRegistry {
             .unwrap_or(record.name.clone());
         let description = match input.description.as_deref() {
             Some(value) if value.trim().is_empty() => None,
-            Some(value) => Some(clip(value, MAX_DESCRIPTION_CHARS)),
+            Some(value) => Some(clip_skill_description(value)),
             None => record.description.clone(),
         };
         let body = input.body.unwrap_or(old_body);
@@ -550,8 +686,92 @@ mod tests {
         .unwrap()
         .join("review.md");
         assert_eq!(record.path, expected.to_string_lossy());
-        assert_eq!(fs::read_to_string(target).unwrap(), raw);
+        // The frontmatter name is normalized to a CLI-valid slug; everything else
+        // (description and body) survives byte-for-byte.
+        assert_eq!(
+            fs::read_to_string(target).unwrap(),
+            "---\nname: review\ndescription: Check code\n---\n\nDo it.\n"
+        );
         assert!(source.is_file());
+    }
+
+    #[test]
+    fn import_normalizes_a_name_the_cli_would_skip() {
+        let app = tempdir().unwrap();
+        let source = app.path().join("incoming.md");
+        let raw = "---\nname: Review Notes\ndescription: Review the code\nallowed-tools: Read\n---\n\nDo it.\n";
+        fs::write(&source, raw).unwrap();
+        let mut registry = UserSkillRegistry::new(app.path());
+        let record = registry
+            .import(
+                source.to_str().unwrap(),
+                input("Ignored", "project", Some(app.path().to_str().unwrap())),
+            )
+            .unwrap();
+        assert_eq!(record.name, "review-notes");
+        assert_eq!(record.id, "review-notes");
+        let written = fs::read_to_string(&record.path).unwrap();
+        assert!(
+            written.contains("name: review-notes\n"),
+            "frontmatter name was not normalized: {written}"
+        );
+        assert!(
+            written.contains("allowed-tools: Read\n"),
+            "sibling frontmatter keys must survive the rewrite: {written}"
+        );
+        assert!(
+            written.ends_with("\nDo it.\n"),
+            "body must stay byte-for-byte: {written}"
+        );
+    }
+
+    #[test]
+    fn import_rejects_a_skill_without_a_description() {
+        let app = tempdir().unwrap();
+        let source = app.path().join("incoming.md");
+        fs::write(&source, "---\nname: review\n---\n\nDo it.\n").unwrap();
+        let mut registry = UserSkillRegistry::new(app.path());
+        let error = registry
+            .import(
+                source.to_str().unwrap(),
+                input("Ignored", "project", Some(app.path().to_str().unwrap())),
+            )
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("SKILL_INVALID")
+                && error.to_string().contains("description"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn import_clips_cjk_descriptions_to_the_cli_byte_limit() {
+        let app = tempdir().unwrap();
+        let source = app.path().join("incoming.md");
+        let description = "技".repeat(MAX_DESCRIPTION_CHARS);
+        assert!(description.len() > MAX_SKILL_DESCRIPTION_BYTES);
+        fs::write(
+            &source,
+            format!("---\nname: review\ndescription: {description}\n---\n\nDo it.\n"),
+        )
+        .unwrap();
+        let mut registry = UserSkillRegistry::new(app.path());
+        let record = registry
+            .import(
+                source.to_str().unwrap(),
+                input("Ignored", "project", Some(app.path().to_str().unwrap())),
+            )
+            .unwrap();
+        let written = fs::read_to_string(&record.path).unwrap();
+        let (front, _) = parse_front_matter(&written);
+        let stored = front.get("description").expect("description survives");
+        assert!(
+            stored.len() <= MAX_SKILL_DESCRIPTION_BYTES,
+            "description is {} bytes, the CLI rejects over {}",
+            stored.len(),
+            MAX_SKILL_DESCRIPTION_BYTES
+        );
+        assert!(stored.chars().all(|ch| ch == '技' || ch == ' '));
     }
 
     #[test]
@@ -649,7 +869,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(record.id, "code-review");
-        assert_eq!(record.name, "代码审查");
+        // The on-disk name is normalized to the same CLI-valid slug: the CLI reads
+        // this directory and only loads slugs, so the imported copy cannot keep
+        // `代码审查` as its `name` (the original source file is untouched).
+        assert_eq!(record.name, "code-review");
         assert_eq!(
             record.description.as_deref(),
             Some("Review diffs before merge.")
@@ -659,7 +882,7 @@ mod tests {
             .unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, "code-review");
-        assert_eq!(listed[0].name, "代码审查");
+        assert_eq!(listed[0].name, "code-review");
     }
 
     #[test]

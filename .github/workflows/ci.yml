@@ -30,3 +30,47 @@ jobs:
 
       - name: Test
         run: go test -race ./...
+
+  # desktop/sidecar is a separate Go module, so the root `./...` above never
+  # reaches it. It is the process that actually runs agent turns in the desktop
+  # app, so its tests (and the contract fixtures it asserts) must gate CI too.
+  sidecar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build & test sidecar (separate module)
+        working-directory: desktop/sidecar
+        run: |
+          go build ./...
+          go vet ./...
+          go test -race ./...
+
+  # host-core holds the authoritative tool schemas and budgets. Only workflows
+  # in the repository-root .github/workflows are executed, so the Rust tests that
+  # pin the shared contracts have to run here; desktop/.github/workflows is
+  # upstream Pi-Desktop's and never runs in this monorepo.
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./desktop -> target"
+
+      - name: Test host-core (contract fixtures)
+        working-directory: desktop
+        run: cargo test -p host-core --locked

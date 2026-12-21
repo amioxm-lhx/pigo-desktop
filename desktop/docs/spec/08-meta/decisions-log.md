@@ -5088,3 +5088,36 @@ Validation contract: E2E-SIDEBAR-global-pinned-conversations.
   96 KB + spill file: the CLI streams results straight into a terminal session
   that pays context on every turn, while the desktop can spill a full copy to
   disk and read it back with a follow-up call.
+
+## 2026-12-18 — Cross-surface contracts become fixtures, skills share the CLI rules
+
+- **The shared contracts now live in `contracts/` as fixtures asserted by both
+  sides.** `tool-schemas.json`, `budgets.json`, `mode-tools.json`,
+  `compaction-record.json`, and `skill-limits.json` are read by the Go tests in
+  the root module and `desktop/sidecar` and by `host-core`'s
+  `contract_tests.rs`. Tool schemas and budgets take host-core as the authority;
+  `skill-limits.json` takes the agentskills.io rules the CLI implements. Every
+  field where `host != cli` must carry `difference: {reason, decision}`. The
+  fixtures sit at the repository root, so `desktop/` can no longer be built as a
+  standalone tree — the same direction `desktop/sidecar/go.mod` already depends
+  on (`replace github.com/smallnest/pigo => ../..`). `UPDATE_CONTRACTS=1 cargo
+  test -p host-core contract` refreshes only the host-derived fields
+  (`properties`/`required` and `host` values); hand-written keys (`cliExtras`,
+  `difference`, `sidecarOwned`, `allowedExtra`) are preserved verbatim.
+- **Imported skills are normalized to what the CLI can load.** The desktop and
+  the CLI share `~/.agents/skills`, but the desktop used to copy an imported file
+  byte-for-byte: `name: Review Notes` (uppercase, spaces) or a CJK name landed on
+  disk unchanged and the CLI skipped the file. Import now slugifies the name to
+  `^[a-z0-9-]+$` (max 64 bytes, falling back to the parent directory, then a
+  hash), requires a description, clamps it to 1024 bytes, and rewrites only the
+  frontmatter `name`/`description` lines — sibling keys and the body stay
+  byte-for-byte. The trade-off is accepted: an imported skill's displayed name
+  becomes its slug (the source file keeps the original), because a document the
+  CLI silently drops is worse. Skills created inside the desktop keep the
+  user-typed name; that remaining difference stays declared in
+  `skill-limits.json`.
+- **Edit stays a declared difference.** host-core addresses lines with
+  `tag+ops` (hashline), while the CLI keeps
+  `old_string`/`new_string`/`replace_all` (audit 4.4). Porting hashline (about
+  2k lines of Rust) into the Go tool is a separate project and is not scheduled;
+  the fixture records the exemption so it is not mistaken for drift.

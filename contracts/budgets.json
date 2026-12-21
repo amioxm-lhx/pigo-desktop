@@ -1,0 +1,92 @@
+{
+  "$comment": "Output budgets and timeouts for the shared tools. Every field with host != cli must carry a difference {reason, decision}; the generator only rewrites the host values.",
+  "bash": {
+    "defaultTimeoutMs": {
+      "cli": 60000,
+      "difference": null,
+      "host": 60000
+    },
+    "maxOutputBytes": {
+      "cli": 30000,
+      "difference": {
+        "decision": "decisions-log \"2026-12-12 — Audit follow-ups\" (desktop/docs/spec/08-meta/decisions-log.md:5055)",
+        "reason": "host's 96KiB is a per-stream budget (stdout keeps its head, stderr its tail), so one result can reach ~192KiB; the CLI clamps the combined stdout+stderr to 30KB. The CLI also feeds the terminal transcript, so every byte is paid on each turn, while the desktop can spill to disk and read it back"
+      },
+      "host": 98304
+    },
+    "maxTimeoutMs": {
+      "cli": 21600000,
+      "difference": null,
+      "host": 21600000
+    },
+    "minTimeoutMs": {
+      "cli": null,
+      "difference": {
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)",
+        "reason": "only the host has a floor (MIN_BASH_TIMEOUT_MS=1000); the CLI forwards the requested value and only compares it with bashMaxTimeout=6h, so 500 means 500ms"
+      },
+      "host": 1000
+    },
+    "spillMaxBytes": {
+      "cli": null,
+      "difference": {
+        "decision": "decisions-log \"2026-12-12 — Audit follow-ups\" (desktop/docs/spec/08-meta/decisions-log.md:5055)",
+        "reason": "the CLI has no spill file: the SpillResult hook is only wired by the sidecar"
+      },
+      "host": 524288
+    }
+  },
+  "grep": {
+    "defaultHeadLimit": {
+      "cli": 200,
+      "difference": null,
+      "host": 200
+    },
+    "maxHeadLimit": {
+      "cli": 1000,
+      "difference": {
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)",
+        "reason": "the CLI clamps headLimit with searchMaxResults=1000; the host clamps it with the shared BUDGET_SEARCH.max_lines=4000 and then applies the byte budget"
+      },
+      "host": 4000
+    },
+    "searchMaxBytes": {
+      "cli": null,
+      "difference": {
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)",
+        "reason": "host Read/Grep share BUDGET_SEARCH.max_bytes=128KiB; the CLI search has no byte budget, only a hit-count cap"
+      },
+      "host": 131072
+    }
+  },
+  "read": {
+    "defaultWindowLines": {
+      "cli": 2000,
+      "difference": null,
+      "host": 2000
+    },
+    "maxLineChars": {
+      "cli": 16384,
+      "difference": null,
+      "host": 16384
+    },
+    "maxLines": {
+      "cli": 2000,
+      "difference": {
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)",
+        "reason": "host's limit is clamped only by BUDGET_SEARCH.max_lines (4000), so the default window (2000) and the ceiling (4000) are two numbers; the CLI uses readToolMaxLines=2000 as both the default and the hard cap"
+      },
+      "host": 4000
+    }
+  },
+  "resultBudget": {
+    "executorMaxBytes": {
+      "cli": 100000,
+      "difference": {
+        "decision": "decisions-log \"2026-12-12 — Desktop↔CLI overlap audit\" (desktop/docs/spec/08-meta/decisions-log.md:5006)",
+        "reason": "the CLI executor applies toolResultMaxBytes=100_000 to every tool result as the last line of defense; host-core only has per-tool budgets"
+      },
+      "host": null
+    }
+  }
+}

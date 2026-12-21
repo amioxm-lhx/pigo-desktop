@@ -131,14 +131,20 @@ struct IconImage {
 fn read_ico(path: &Path) -> io::Result<Vec<IconImage>> {
     let bytes = std::fs::read(path)?;
     if bytes.len() < 6 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "icon header too short"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "icon header too short",
+        ));
     }
     let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
     let mut images = Vec::with_capacity(count);
     for index in 0..count {
         let entry = 6 + index * 16;
         if entry + 16 > bytes.len() {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "truncated icon entry"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "truncated icon entry",
+            ));
         }
         let width = bytes[entry];
         let height = bytes[entry + 1];
@@ -158,7 +164,10 @@ fn read_ico(path: &Path) -> io::Result<Vec<IconImage>> {
             bytes[entry + 15],
         ]) as usize;
         if offset + size > bytes.len() {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "truncated icon image"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "truncated icon image",
+            ));
         }
         images.push(IconImage {
             width,

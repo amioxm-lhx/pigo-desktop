@@ -608,7 +608,11 @@ async fn settle_scheduled_run(
     if let Some(code) = error_code {
         params["errorCode"] = json!(code);
     }
-    if let Err(e) = state.host.call("scheduled.finishRunBySession", params).await {
+    if let Err(e) = state
+        .host
+        .call("scheduled.finishRunBySession", params)
+        .await
+    {
         log::warn!("scheduled.finishRunBySession failed: {e}");
     }
 }

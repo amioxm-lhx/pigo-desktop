@@ -523,10 +523,10 @@ pub const SPILL_MAX_BYTES: usize = 512 * 1024;
 pub const MAX_LINE_CHARS: usize = 16_384;
 
 /// Read window when the caller does not ask for one.
-const DEFAULT_READ_LINES: usize = 2000;
+pub(crate) const DEFAULT_READ_LINES: usize = 2000;
 
 /// Grep hits returned when the caller does not ask for a limit.
-const GREP_DEFAULT_HEAD_LIMIT: usize = 200;
+pub(crate) const GREP_DEFAULT_HEAD_LIMIT: usize = 200;
 
 /// Bound on the file list Grep sorts before scanning, so a pathological tree
 /// cannot make the candidate pass itself unbounded.

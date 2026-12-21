@@ -7,8 +7,8 @@ import (
 )
 
 // CollectResult is the fully aggregated outcome of one assistant stream.
-// Repo Wiki's semantic-card stage uses it instead of re-implementing the
-// event loop; the interactive agent loop keeps consuming deltas directly.
+// A structured-output stage can use it instead of re-implementing the event
+// loop; the interactive agent loop keeps consuming deltas directly.
 type CollectResult struct {
 	Text         string
 	Thinking     string

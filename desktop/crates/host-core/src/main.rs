@@ -2,6 +2,8 @@ mod activation;
 mod agent_capabilities;
 mod artifacts;
 mod audit;
+#[cfg(test)]
+mod contract_tests;
 mod db;
 mod keyboard;
 mod mcp_servers;

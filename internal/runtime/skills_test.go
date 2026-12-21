@@ -52,11 +52,11 @@ func TestParseSkillContract(t *testing.T) {
 // skill without a `name` field is named after its file.
 func TestParseSkillDefaultsNameFromPath(t *testing.T) {
 	doc := "---\ndescription: A skill without a name.\n---\n\nBody.\n"
-	skill, err := ParseSkill("/skills/repo-wiki.md", []byte(doc))
+	skill, err := ParseSkill("/skills/sample-skill.md", []byte(doc))
 	if err != nil {
 		t.Fatalf("ParseSkill: %v", err)
 	}
-	if skill.Frontmatter.Name != "repo-wiki" {
+	if skill.Frontmatter.Name != "sample-skill" {
 		t.Fatalf("name = %q, want the file base name", skill.Frontmatter.Name)
 	}
 }

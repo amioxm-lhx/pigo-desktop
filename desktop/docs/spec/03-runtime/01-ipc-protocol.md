@@ -1393,6 +1393,84 @@ servers speak line-delimited JSON-RPC, HTTP servers may answer with JSON or
 `text/event-stream`, discovery is capped at 64 tools per server, and an
 admitted call comes back through host-core's `tools.execute` dispatch.
 
+### 12a.1 AOCI cognition index (external binary)
+
+AOCI-CODE is user-installed tooling, never bundled or downloaded. When the
+shell finds its binary on `PATH`, in the platform install directories, or at
+`PI_DESKTOP_AOCI_BIN`, and the open project carries `aoci.txt`, it registers a
+project-level stdio MCP record it owns exclusively:
+
+```text
+id: aoci-mcp           command: <resolved binary>
+level: project         args: ["--repo", <project root>, "mcp"]
+```
+
+The record is written to `<project>/.agents/servers/aoci-mcp.json` and
+reconciled on project open, project switch, and before every launch. No other
+id is written or removed, so user-created `aoci-*` records are never touched.
+When `aoci.txt` or the binary disappears, the record is removed on the next
+sync. `aoci --version` must report 0.2.0 or newer; there is no `version`
+subcommand, and the probe is cached per binary path for the process lifetime.
+
+The record must stay project-scoped: `aoci mcp` binds the repository it was
+started with, so a global record would expose one repository's tools to every
+other project. A project record shadows a global one by id, and an explicit
+`recheck` additionally removes a same-id global leftover.
+
+Discovery order is: the path saved from Settings → Agent → Cognition index
+(shell-owned `<data>/aoci.json`, field `binaryPath`), then
+`PI_DESKTOP_AOCI_BIN`, then `PATH`, then the usual install directories
+(`~/.local/bin`, `~/bin`, `~/.aoci/bin`, and per platform `/usr/local/bin`,
+`/opt/homebrew/bin` or `%LOCALAPPDATA%\Programs\aoci`). A configured path is
+authoritative: a stale one reports an error instead of silently falling back to
+a different binary.
+
+Configuration (binary path, index language) is machine-wide and lives in
+Settings; generation belongs to one repository and stays on the project row.
+Every channel accepts an explicit `projectPath` (falling back to the open
+workspace).
+
+- `pi-desktop/aoci/status({ projectPath? })` → `AociStatus` (read-only). It also
+  runs `aoci status --json` when the project has an index, which is the only
+  source for entry counts, baseline state and alignment.
+- `pi-desktop/aoci/sync({ projectPath?, recheck? })` → `AociStatus` after
+  reconciling the record; `recheck` drops the cached `aoci --version` probe.
+  Unlike `status`, it never runs `status --json`: the launch path calls it on
+  every prompt and must not spend a second child process.
+- `pi-desktop/aoci/setPath({ path, projectPath? })` → `AociStatus`; empty
+  clears the setting back to auto-detect, a non-file path is rejected with
+  `INVALID_ARGUMENT`
+- `pi-desktop/aoci/setLocale({ locale, projectPath? })` → `AociStatus`;
+  accepts `zh-CN`, `en-US`, or empty to follow the interface. Other values are
+  rejected: `init` writes the locale into committed index files.
+- `pi-desktop/aoci/pickBinary` → `{ canceled, path? }`, the native picker
+- `pi-desktop/aoci/openPanel({ projectPath? })` → `{ ok, url }`, running
+  `aoci --repo <root> ui --detach --json` and opening the reported URL through
+  the system browser
+- `pi-desktop/aoci/initialize({ projectPath?, locale? })` →
+  `AociInitializeResult`, running `init --agent pi --locale <l>` (only when
+  `aoci.txt` is absent) followed by `scan --json`. An existing baseline is
+  answered as `{ ok: false, blocked: "baseline" }` without spawning anything:
+  `scan` refuses to replace a baseline (and refuses even `--force` under
+  Managed Scope) because that would erase unresolved drift. The estimate from
+  `scan --json` is relayed verbatim.
+- `pi-desktop/aoci/verify({ projectPath? })` → `AociVerifyResult`, running
+  `verify --json` and `check --json`. Both exit 1 for a merely unaligned index,
+  so the JSON bodies decide the verdict and the exit code is only displayed.
+
+`AociStatus` = `{ installed, bin?, configuredPath, source:
+"settings"|"env"|"path"|"none", version?, versionOk, projectPath?,
+projectEnabled, registered, detail?, locale?, record?, index? }`; `detail`
+names the first missing piece (no binary / old version / no `aoci.txt` /
+registration failure). `index` = `{ entries, baselineExists, baselineFiles,
+baselineUpdated?, aligned?, nextAction?, pending: { missing, stale, orphan,
+unbaselined }, volumes? }` and is populated by `status` only.
+
+This is also the one exception to 07-plugins/04's "MCP tools are medium" rule:
+the six read-only tools (`aoci_get_entries`, `aoci_header`, `aoci_overview`,
+`aoci_report`, `aoci_rules`, `aoci_search`) are declared `risk: "low"`;
+everything else the server exposes stays `medium`.
+
 ## 12b. User skill API (D194)
 
 User skills are Markdown documents scanned from `~/.agents/skills` and

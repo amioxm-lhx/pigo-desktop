@@ -617,6 +617,11 @@ pub async fn resolve_launch(
     // loads them. The Go agent loop does not consume them yet; the shell's own
     // extension host is what executes their commands in this port.
     let trusted_extensions = state.plugins.trusted_extensions();
+    // The AOCI record is reconciled right before discovery: a project that
+    // gained (or lost) its `aoci.txt` since it was opened must not advertise a
+    // tool set that no longer matches. The version probe is cached per binary,
+    // so this costs one RPC per launch.
+    crate::aoci::sync(state, project_path.as_deref(), false).await;
     // User-owned MCP tools share the desktop-dispatched namespace and the same
     // host-core permission gate; a server that cannot connect is logged and
     // stays out of this prompt instead of failing the launch.
@@ -656,13 +661,6 @@ pub async fn resolve_launch(
         "subagents": [],
         "subagentProviders": {},
         "subagentModelKeys": [],
-        // Repo Wiki session brief (plan §8.4). Keyed by the session's own
-        // project so a build in another workspace can never leak into this
-        // prompt; router.rs re-writes it on every agent.prompt.
-        "workspaceBrief": crate::pigo_bin::cached_brief_for(
-            project_path.as_deref().unwrap_or("")
-        ),
-        "workspaceBriefReset": false,
     });
 
     // Subagent catalog: builtins plus the user's enabled global documents.

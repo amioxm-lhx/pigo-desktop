@@ -151,9 +151,9 @@ func encodeOpenAIRequest(req CompletionRequest) ([]byte, error) {
 }
 
 // applyExtra copies an explicit whitelist of provider-specific request fields
-// from StreamConfig.Extra into the outgoing body. Repo Wiki's semantic-card
-// stage asks for a JSON schema here; ordinary chat requests leave Extra empty
-// and keep their existing wire shape.
+// from StreamConfig.Extra into the outgoing body. A structured-output caller
+// asks for a JSON schema here; ordinary chat requests leave Extra empty and
+// keep their existing wire shape.
 func applyExtra(body map[string]any, extra map[string]any, keys ...string) {
 	if len(extra) == 0 {
 		return
@@ -393,8 +393,8 @@ func encodeAnthropicRequest(req CompletionRequest, models []Model) ([]byte, erro
 	if tools := encodeAnthropicTools(req.Context.Tools); len(tools) > 0 {
 		body["tools"] = tools
 	}
-	// Anthropic's forced-tool path is `tool_choice`; Repo Wiki uses it when a
-	// model must emit exactly one schema-shaped card instead of prose.
+	// Anthropic's forced-tool path is `tool_choice`; a structured-output caller
+	// uses it when a model must emit exactly one schema-shaped object.
 	applyExtra(body, req.Config.Extra,
 		"tool_choice", "temperature", "top_p", "top_k", "stop_sequences")
 	return json.Marshal(body)
