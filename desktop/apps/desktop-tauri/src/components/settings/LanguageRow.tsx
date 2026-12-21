@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AppSettings } from "@pi-desktop/shared";
 import {
+  isAppLocale,
   listedLocales,
   localeInfo,
   type AppLanguageSetting,
@@ -35,16 +36,20 @@ export function LanguageRow({
   saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  // A settings file written by a build that shipped more locales can still hold
+  // an id this build no longer ships; treat it as Auto instead of crashing on
+  // a missing registry entry.
+  const selectedId: AppLanguageSetting =
+    settings.language === "auto" || isAppLocale(settings.language)
+      ? settings.language
+      : "auto";
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeId, setActiveId] = useState<AppLanguageSetting>(
-    settings.language ?? "auto",
-  );
+  const [activeId, setActiveId] = useState<AppLanguageSetting>(selectedId);
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const detected = resolveAppLanguage("auto");
   const detectedInfo = localeInfo(detected);
-  const selectedId: AppLanguageSetting = settings.language ?? "auto";
   const autoLabel = t("settings.languageAuto");
 
   const options = useMemo<LanguageOption[]>(() => {

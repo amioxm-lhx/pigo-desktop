@@ -47,7 +47,7 @@ pigo 可以读写文件、执行命令、检索代码、抓取网页，并借助
 ### 运行形态
 
 - **无头 / REPL / 事件流**：`-p` 一次性执行（适合脚本 / CI）、交互式 REPL，以及 `--output-format stream-json` 逐行 JSON 事件（首个事件携带 `session_id`）。见[运行模式](#运行模式)。
-- **Tauri 桌面工作台**：[`desktop/`](desktop/README.zh-CN.md) 提供 Tauri 2 + Rust `host-core`（SQLite / 权限 / 密钥）+ Go sidecar 的图形界面，内置 16 条与 CLI 对齐的命令、会话树 / 侧线程 / 还原点面板、8 语言界面，以及 pigo 兼容的 JSONL 导出。
+- **Tauri 桌面工作台**：[`desktop/`](desktop/README.zh-CN.md) 提供 Tauri 2 + Rust `host-core`（SQLite / 权限 / 密钥）+ Go sidecar 的图形界面，内置 16 条与 CLI 对齐的命令、会话树 / 侧线程 / 还原点面板、中英双语界面，以及 pigo 兼容的 JSONL 导出。
 - **可嵌入的 Web 前端**：`internal/serve` + `internal/web` 暴露 REST 会话 / 运行时控制与 SSE run 事件流的 `http.Handler`，不接管 TLS、鉴权与进程生命周期。
 - **远程控制**：`/remote-control` 以 token 保护的局域网 Web 界面操作同一会话。
 

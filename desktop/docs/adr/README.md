@@ -179,7 +179,7 @@ Each ADR includes:
 | 0157 | Main-owned GitHub issue feedback | Accepted |
 | 0158 | Keep approval cards focused and remember the selected mode | Accepted |
 | 0159 | Generated plugin settings and plugin-local shortcuts | Accepted |
-| 0160 | Shipped locale registry and searchable language picker | Accepted (amended by 0182) |
+| 0160 | Shipped locale registry and searchable language picker | Accepted (amended by 0182 / 0183 / 0185; registry retained by 0259) |
 | 0161 | Searchable theme picker matching language | Accepted |
 | 0162 | Cross-session A2A addressing | Superseded by 0165 |
 | 0163 | Transcript File References Render as Previewable Chips | Accepted |
@@ -201,10 +201,10 @@ Each ADR includes:
 | 0179 | Import model configuration from local agent stores | Accepted |
 | 0180 | Custom global UI type scale | Accepted |
 | 0181 | Main-owned picker capabilities | Accepted |
-| 0182 | Traditional Chinese shell locale | Accepted (amends 0160) |
-| 0183 | P0 international shell locales | Accepted (amends 0160 / 0182) |
+| 0182 | Traditional Chinese shell locale | Superseded by 0259 |
+| 0183 | P0 international shell locales | Superseded by 0259 |
 | 0184 | Dock the context usage inspector in the composer toolbar | Accepted (amends 0047 / 0103) |
-| 0185 | Korean shell locale | Accepted (amends 0160 / 0183) |
+| 0185 | Korean shell locale | Superseded by 0259 |
 | 0186 | Summarize First-Turn Session Titles with a Main-Owned One-Shot | Accepted |
 | 0187 | Focus-Aware Native Task Notifications | Accepted (amends 0107 / D117) |
 | 0188 | Preserve distinct credentials during model configuration import | Accepted (amends 0179 / D342) |
@@ -277,5 +277,6 @@ Each ADR includes:
 | 0255 | [Host-owned browser chrome over a Tauri child webview](0255-tauri-browser-guest.md) | Accepted for implementation (amends 0170 for the Tauri port) |
 | 0256 | [Reopen the builtin command registry with guardrails](0256-reopen-builtin-command-registry.md) | Accepted (supersedes 0106 in part) |
 | 0257 | [一个文件夹可以同时属于多个逻辑项目，上下文由会话绑定的项目决定](0257-multi-project-root-membership.md) | Accepted (amends 0249) |
+| 0259 | [English and Simplified Chinese are the only shell locales](0259-english-and-simplified-chinese-shell-locales.md) | Accepted (supersedes 0182 / 0183 / 0185; amends 0160) |
 | active-turn-steering | Bind Composer steering to the active durable turn | Accepted (active-turn-steering; issue #164) |
 | active-turn-steering | Bind Composer steering to the active durable turn | Accepted (active-turn-steering; issue #164) |

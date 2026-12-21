@@ -10,7 +10,7 @@ const { createProjectSlice } = await import(
 const { api } = await import("../src/lib/api.ts");
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
-const [sidebarSource, projectsSource, dialogSource, apiSource, protocolSource, hostSource, enSource, zhSource, trSource, projectSliceSource, appStoreSource] =
+const [sidebarSource, projectsSource, dialogSource, apiSource, protocolSource, hostSource, enSource, zhSource, projectSliceSource, appStoreSource] =
   await Promise.all([
     read("../src/components/Sidebar.tsx"),
     read("../src/pages/ProjectsPage.tsx"),
@@ -20,7 +20,6 @@ const [sidebarSource, projectsSource, dialogSource, apiSource, protocolSource, h
     read("../../../crates/host-core/src/rpc/mod.rs"),
     read("../../../packages/i18n/src/locales/en/index.ts"),
     read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
-    read("../../../packages/i18n/src/locales/tr/index.ts"),
     read("../src/stores/slices/project-slice.ts"),
     read("../src/stores/app-store.ts"),
   ]);
@@ -157,7 +156,7 @@ test("project-group roots load for the workspace that requested them", async (t)
   ]);
 });
 
-for (const [locale, source] of [["en", enSource], ["zh-CN", zhSource], ["tr", trSource]]) {
+for (const [locale, source] of [["en", enSource], ["zh-CN", zhSource]]) {
   test(`project edit labels are present in ${locale}`, () => {
     for (const key of [
       "edit",

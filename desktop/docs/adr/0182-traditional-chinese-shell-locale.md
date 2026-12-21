@@ -1,6 +1,6 @@
 # ADR 0182: Traditional Chinese shell locale
 
-- Status: Accepted
+- Status: Superseded by [ADR 0259](0259-english-and-simplified-chinese-shell-locales.md)
 - Date: 2026-09-08
 - Decision owners: PI-Desktop desktop/i18n maintainers
 - Related: ADR 0160, D314, E2E-091

@@ -71,9 +71,8 @@ when macOS `iconutil` is available, without overwriting the canonical source.
 - `Resources/app.asar` — Electron Main, preload, renderer output, and only the
   runtime-resolved production modules. Renderer libraries are already present
   in Vite output and are not copied again as raw package trees.
-- Chromium locale packs for English, Simplified Chinese, Traditional Chinese,
-  Turkish, German, Spanish, French, and Korean. Product catalogs remain bundled
-  independently of Chromium locales.
+- Chromium locale packs for English and Simplified Chinese. Product catalogs
+  remain bundled independently of Chromium locales.
 - App icons `build/icon.icns` and `build/icon.ico` (derived from canonical
   `build/icon_1024.png` by `scripts/make-icon.py`).
 - macOS menu bar template `build/tray-icon-mac.png`, derived from the dark PI
@@ -98,8 +97,7 @@ Surfaces in scope:
 | Surface | Requirement |
 |---|---|
 | `apps/desktop-tauri/resources/models.dev/api.json` | Refreshed from https://models.dev/api.json before tagging; the release workflow packages this snapshot unchanged |
-| `packages/shared/src/changelog.ts` | Newest-first English, zh-CN, and zh-TW entries, matching highlight counts |
-| `packages/shared/src/changelog-de.ts`, `changelog-es.ts`, `changelog-fr.ts`, `changelog-ko.ts`, `changelog-tr.ts` | Same versions and highlight counts as English |
+| `packages/shared/src/changelog.ts` | Newest-first English and zh-CN entries, matching highlight counts |
 | `packages/shared/src/changelog.test.ts` | Version added at the top of the newest-first list |
 | `package.json`, `apps/*/package.json`, `packages/*/package.json`, `docs/package.json` | Same version (`docs` is a third workspace root, not under `apps`/`packages`) |
 | `Cargo.toml` `[workspace.package]`, `Cargo.lock` `host-core` | Same version |
@@ -115,9 +113,7 @@ Blocking steps:
    one-line JSON diff as absent.
 2. Edit `packages/shared/src/changelog.ts` **before**
    `node scripts/release.mjs <version>` / `git tag`:
-   - Add a **newest-first** entry under `en` and every shipped product locale
-     (`zh-CN` / `zh-TW` in this file; `de` / `es` / `fr` / `ko` / `tr` in
-     `packages/shared/src/changelog-*.ts`).
+   - Add a **newest-first** entry under `en` and `zh-CN` in this file.
    - Same `version` string (semver **without** a leading `v`, matching
      `apps/desktop` / `APP_VERSION` for a stable cut).
    - Optional ISO `date` (`YYYY-MM-DD`).
@@ -157,10 +153,8 @@ Pre-tag checklist:
 
 - [ ] `apps/desktop-tauri/resources/models.dev/api.json` is refreshed or confirmed
       current in the tagged tree
-- [ ] `packages/shared/src/changelog.ts` has English / zh-CN / zh-TW entries
+- [ ] `packages/shared/src/changelog.ts` has English and zh-CN entries
       for the stable version being shipped or previewed
-- [ ] `packages/shared/src/changelog-de.ts` and the other locale catalogs
-      match the English version set and highlight counts
 - [ ] Highlight counts match across locales
 - [ ] Shared changelog tests pass
 - [ ] `README.md` and `README.zh-CN.md` state the current release line and
@@ -327,8 +321,7 @@ The package inventory must confirm:
   tree in ASAR, and no Node agent runtime anywhere in `Resources`
 - required third-party license and notice files remain in ASAR or
   `Resources/licenses` when their non-runtime package trees are pruned
-- only the configured English, Simplified Chinese, Traditional Chinese,
-  Turkish, German, Spanish, French, and Korean Chromium locale packs
+- only the configured English and Simplified Chinese Chromium locale packs
 
 The first audited optimized package establishes the platform baseline. Keep
 per-platform measurements rather than applying one budget to different

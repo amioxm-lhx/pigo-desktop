@@ -1,6 +1,6 @@
 # ADR 0160: Shipped locale registry and searchable language picker
 
-- Status: Accepted (amended by ADR 0182)
+- Status: Accepted (amended by ADR 0182 / 0183 / 0185; registry retained by ADR 0259)
 - Date: 2026-09-05
 - Decision owners: PI-Desktop desktop/i18n maintainers
 - Related: D012, D073, ADR 0009
