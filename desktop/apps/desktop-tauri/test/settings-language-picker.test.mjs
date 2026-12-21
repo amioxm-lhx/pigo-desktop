@@ -46,6 +46,13 @@ test("the Auto row shows the OS-detected native name", () => {
   assert.doesNotMatch(rowSource, /autoLabel} · \$\{detectedInfo/);
 });
 
+test("a persisted locale this build no longer ships falls back to Auto", () => {
+  assert.match(
+    rowSource,
+    /settings\.language === "auto" \|\| isAppLocale\(settings\.language\)/,
+  );
+});
+
 test("the language trigger fills the settings control column without a native field chrome", () => {
   assert.match(styles, pickerRule("\\.settings-language-anchor", "width:\\s*100%;"));
   assert.match(styles, pickerRule("\\.settings-language-trigger", "width:\\s*100%;"));

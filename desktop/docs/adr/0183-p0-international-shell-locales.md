@@ -1,6 +1,6 @@
 # ADR 0183: P0 international shell locales
 
-- Status: Accepted
+- Status: Superseded by [ADR 0259](0259-english-and-simplified-chinese-shell-locales.md)
 - Date: 2026-09-08
 - Decision owners: PI-Desktop desktop/i18n maintainers
 - Related: ADR 0160, ADR 0182, D346, E2E-091

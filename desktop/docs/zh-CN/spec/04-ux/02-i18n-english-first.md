@@ -9,6 +9,7 @@ PI-Desktop 是一款全球产品。
 
 - **默认区域设置：** `en`
 - **源语言：** 英语
+- **已发布语言：** 英语与简体中文（`zh-CN`）
 - **specs/UI/source 字符串的创作语言：** 英语
 - 其他语言环境是英文源的翻译
 
@@ -36,15 +37,10 @@ UI 必须使用 **i18next + React-i18next** (D012)。
 ```text
 packages/i18n/src/locales/
 ├── en/index.ts
-├── zh-CN/index.ts
-├── zh-TW/index.ts
-├── tr/index.ts
-├── de/index.ts
-├── es/index.ts
-└── fr/index.ts
+└── zh-CN/index.ts
 ```
 
-英文目录是翻译目录的源类型。`packages/i18n` 中的注册表列出每个已发布语言（id、本地名称、英文名称）。自动化测试会校验每个已发布语言的目录键和插值变量。新增语言只需加一份目录和一行注册表；语言选择器读取该注册表。
+英文目录是翻译目录的源类型。`packages/i18n` 中的注册表列出每个已发布语言（id、本地名称、英文名称）。自动化测试会校验每个已发布语言的目录键和插值变量。新增语言只需加一份目录和一行注册表；语言选择器读取该注册表。所有中文系统标签（`zh-CN`、`zh-TW`、`zh-Hant`、`zh-HK`、`zh-MO`）都解析为 `zh-CN`；其他不受支持的语言解析为 `en`。
 
 ## 4. 关键约定
 

@@ -67,7 +67,7 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
 - `Resources/app.asar` — Electron Main、preload、渲染器输出以及仅
   运行时解析的生产模块。 Renderer 库已存在
   在 Vite 输出中，并且不会再次复制为原始包树。
-- Chromium 语言环境包适用于英语、简体中文、繁体中文和土耳其语。产品目录
+- Chromium 语言环境包适用于英语和简体中文。产品目录
   保持捆绑状态，独立于 Chromium 区域设置。
 - 应用程序图标 `build/icon.icns` 和 `build/icon.ico`（源自规范
   `build/icon_1024.png`，由 `scripts/make-icon.py` 生成）。
@@ -87,8 +87,7 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
 | 位置 | 要求 |
 |---|---|
 | `apps/desktop-tauri/resources/models.dev/api.json` | 打标签前从 https://models.dev/api.json 刷新；发布工作流按该快照原样打包 |
-| `packages/shared/src/changelog.ts` | 英文、zh-CN、zh-TW 条目按最新优先排列，亮点条数一致 |
-| `packages/shared/src/changelog-de.ts`、`changelog-es.ts`、`changelog-fr.ts`、`changelog-ko.ts`、`changelog-tr.ts` | 版本集合与亮点条数与英文一致 |
+| `packages/shared/src/changelog.ts` | 英文、zh-CN 条目按最新优先排列，亮点条数一致 |
 | `packages/shared/src/changelog.test.ts` | 该版本加入最新优先清单的首位 |
 | `package.json`、`apps/*/package.json`、`packages/*/package.json`、`docs/package.json` | 版本号一致（`docs` 是第三个工作区根，不在 `apps`/`packages` 之下） |
 | `Cargo.toml` 的 `[workspace.package]`、`Cargo.lock` 的 `host-core` | 版本号一致 |
@@ -103,9 +102,7 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
    不要把单行压缩 JSON 的 diff 当成“文件不存在”。
 2. 在 `node scripts/release.mjs <version>` / `git tag` **之前**编辑
    `packages/shared/src/changelog.ts`：
-   - 在 `en` 和每个已发货产品语言下各添加**最新优先**的条目（本文件中的
-     `zh-CN` / `zh-TW`；`packages/shared/src/changelog-*.ts` 中的
-     `de` / `es` / `fr` / `ko` / `tr`）。
+   - 在 `en` 和 `zh-CN` 下各添加**最新优先**的条目（均在本文件内）。
    - 稳定版使用相同的 `version` 字符串（semver，**不带**前导 `v`，与
      `apps/desktop` / `APP_VERSION` 一致）。
    - 可选的 ISO `date`（`YYYY-MM-DD`）。
@@ -140,9 +137,7 @@ Windows 可执行文件和原生窗口图标中使用 `build/icon.ico`。渲染�
 
 - [ ] `apps/desktop-tauri/resources/models.dev/api.json` 已刷新，或已确认打标签的树中为最新
 - [ ] `packages/shared/src/changelog.ts` 含有正在发布或预览的稳定版本的英文 /
-      zh-CN / zh-TW 条目
-- [ ] `packages/shared/src/changelog-de.ts` 及其他语言目录与英文版本集合、
-      亮点条数一致
+      zh-CN 条目
 - [ ] 各语言的亮点条数一致
 - [ ] 共享更新日志测试通过
 - [ ] `README.md` 与 `README.zh-CN.md` 声明当前版本线，且没有被本次发布
@@ -290,7 +285,7 @@ framework/runtime、区域设置和未打包的本机大小。将它们与
 ASAR 中的树，以及 `Resources` 下不存在任何 Node agent 运行时
 - 所需的第三方许可和通知文件保留在 ASAR 中或
   `Resources/licenses` 当其非运行时包树被修剪时
-- 仅配置的英语、简体中文、繁体中文和土耳其语 Chromium 语言环境包
+- 仅配置的英语和简体中文 Chromium 语言环境包
 
 第一个经过审核的优化包建立了平台基线。保留
 针对每个平台进行测量，而不是将一项预算应用于不同的平台

@@ -97,7 +97,8 @@ interactive REPL/TUI.
   implemented first-party commands (`/btw`, `/dream`, `/memory`, `/tree`,
   `/rewind`, `/export`, `/rebuild`, `/goal`, `/session`, `/status`, ...),
   session info / tree / side-thread panels, pigo-compatible JSONL export, a DB
-  migration, eight-language i18n, and contract tests. ADR 0256 replaces the
+  migration, English and Simplified Chinese i18n, and contract tests. ADR 0256
+  replaces the
   five-command freeze with three guardrails.
 - **Pluggable session backends**: a `session.Store` contract with the original
   JSONL store as the default and an authoritative normalized SQLite backend

@@ -25,16 +25,7 @@ const [
   read("../src/components/SessionTreePanel.tsx"),
   read("../../../crates/host-core/src/sessions.rs"),
   read("../../../crates/host-core/src/db/schema.rs"),
-  ...[
-    "en",
-    "zh-CN",
-    "zh-TW",
-    "de",
-    "es",
-    "tr",
-    "fr",
-    "ko",
-  ].map((locale) =>
+  ...["en", "zh-CN"].map((locale) =>
     read(`../../../packages/i18n/src/locales/${locale}/index.ts`),
   ),
 ]);
@@ -164,7 +155,7 @@ test("the panel renders the lineage and can walk into a branch", () => {
   assert.match(panel, /session\.depth - 1\) \* 14/);
 });
 
-test("all eight locales carry identical /tree and /rewind keys and interpolations", () => {
+test("every shipped locale carries identical /tree and /rewind keys and interpolations", () => {
   const interpolation = (source, key) => {
     const line = source.split("\n").find((row) => row.includes(`    ${key}:`));
     assert.ok(line, `${key} missing`);

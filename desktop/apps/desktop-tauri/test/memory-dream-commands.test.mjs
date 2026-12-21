@@ -31,16 +31,7 @@ const [
   read("../../../sidecar/internal/runtime/dream.go"),
   read("../../../sidecar/internal/runtime/memory.go"),
   read("../../../sidecar/internal/hostproxy/hostproxy.go"),
-  ...[
-    "en",
-    "zh-CN",
-    "zh-TW",
-    "de",
-    "es",
-    "tr",
-    "fr",
-    "ko",
-  ].map((locale) =>
+  ...["en", "zh-CN"].map((locale) =>
     read(`../../../packages/i18n/src/locales/${locale}/index.ts`),
   ),
 ]);

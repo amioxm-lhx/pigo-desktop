@@ -6,6 +6,7 @@ PI-Desktop is a global product.
 
 - **Default locale:** `en`
 - **Source language:** English
+- **Shipped locales:** English and Simplified Chinese (`zh-CN`)
 - **Authoring language for specs/UI/source strings:** English
 - Other locales are translations of English sources
 
@@ -35,20 +36,16 @@ catalogs or translated.
 ```text
 packages/i18n/src/locales/
 ├── en/index.ts
-├── zh-CN/index.ts
-├── zh-TW/index.ts
-├── tr/index.ts
-├── de/index.ts
-├── es/index.ts
-├── fr/index.ts
-└── ko/index.ts
+└── zh-CN/index.ts
 ```
 
 The English catalog is the source type for translated catalogs. A registry in
 `packages/i18n` lists every shipped locale (id, native name, English name).
 Catalog parity and interpolation parity are enforced across every shipped
 locale by automated tests. Adding a locale is a catalog file plus a registry
-row; the language picker reads that registry.
+row; the language picker reads that registry. Every Chinese OS tag
+(`zh-CN`, `zh-TW`, `zh-Hant`, `zh-HK`, `zh-MO`) resolves to `zh-CN`; any other
+unsupported language resolves to `en`.
 
 ## 4. Key conventions
 
