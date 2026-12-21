@@ -96,11 +96,6 @@ async function loadChangelogCatalog() {
   writeFileSync(path.join(tempDir, "package.json"), '{"type":"module"}\n', "utf8");
   const sources = [
     "packages/shared/src/changelog.ts",
-    "packages/shared/src/changelog-de.ts",
-    "packages/shared/src/changelog-es.ts",
-    "packages/shared/src/changelog-fr.ts",
-    "packages/shared/src/changelog-ko.ts",
-    "packages/shared/src/changelog-tr.ts",
   ];
   try {
     for (const relPath of sources) {
@@ -133,7 +128,7 @@ try {
 if (catalogs) {
   const enEntries = catalogs.en;
   const expectedVersions = enEntries?.map((entry) => entry.version) ?? [];
-  const requiredLocales = ["en", "zh-CN", "zh-TW", "tr", "de", "es", "fr", "ko"];
+  const requiredLocales = ["en", "zh-CN"];
   for (const locale of requiredLocales) {
     if (!catalogs[locale]) {
       fail("packages/shared/src/changelog.ts", `missing shipped locale catalog: ${locale}`);
