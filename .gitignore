@@ -46,20 +46,20 @@ config.toml
 .graph_state
 graph.html
 
-# Book build products (source in, products out — see book/README.md)
-book/*.pdf
-book/book.tex
-book/.build-bin/
-book/*.aux
-book/*.log
-book/*.toc
-book/*.out
-book/*.bcf
-book/*.bbl
-book/*.blg
-book/*.run.xml
+# Book build products (source in, products out — see book-pigo-desktop/README.md)
+book-pigo-desktop/*.pdf
+book-pigo-desktop/book.tex
+book-pigo-desktop/.build-bin/
+book-pigo-desktop/*.aux
+book-pigo-desktop/*.log
+book-pigo-desktop/*.toc
+book-pigo-desktop/*.out
+book-pigo-desktop/*.bcf
+book-pigo-desktop/*.bbl
+book-pigo-desktop/*.blg
+book-pigo-desktop/*.run.xml
 # Figures pre-rendered from SVG by build_pdf.sh (rsvg-convert); source is the .svg
-book/images/*.pdf
+book-pigo-desktop/images/*.pdf
 .DS_Store
 
 .qoder
