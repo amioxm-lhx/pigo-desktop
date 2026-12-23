@@ -164,7 +164,11 @@ func (m *Manager) RuntimeFor(ctx context.Context, params protocol.PromptParams) 
 
 	m.mu.Lock()
 	existing := m.sessions[sessionID]
-	if existing != nil && existing.Running() {
+	// A compacting session counts as busy too: the compaction path reads and
+	// replaces the live context outside s.mu, so reusing the runtime now would
+	// race it and lose any pending live-compact restore. Prompt and Compact
+	// answer the same AGENT_BUSY for this state.
+	if existing != nil && existing.Busy() {
 		m.mu.Unlock()
 		return nil, jsonrpc.AppError("AGENT_BUSY", "session already has an active turn")
 	}

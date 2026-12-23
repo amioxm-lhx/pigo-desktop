@@ -298,9 +298,19 @@ func (s *Session) pruneLiveCompact(msgs agentcore.MessageList) bool {
 //
 // A restore failure is returned so the caller can dispose and rebuild the
 // runtime from the host transcript.
+//
+// While a manual compaction is in flight the live context belongs to the
+// compaction path (it reads and replaces agentCtx.Messages outside s.mu), so
+// this is a no-op: RuntimeFor already answers AGENT_BUSY for a compacting
+// session, and skipping here keeps the cards intact so the next prompt after
+// the compaction still performs the restore.
 func (s *Session) RestoreLiveCompact(params protocol.PromptParams) error {
 	newScratch := resolveLiveCompactScratchDir(params, s.sessionID)
 	s.mu.Lock()
+	if s.disposed || s.compacting {
+		s.mu.Unlock()
+		return nil
+	}
 	lc := s.liveCompact
 	oldParams := s.params
 	s.mu.Unlock()

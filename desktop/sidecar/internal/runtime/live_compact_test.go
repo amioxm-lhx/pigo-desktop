@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/smallnest/pigo/desktop/sidecar/internal/jsonrpc"
 	"github.com/smallnest/pigo/desktop/sidecar/internal/protocol"
 	"github.com/smallnest/pigo/internal/agentcore"
 	"github.com/smallnest/pigo/internal/livecompact"
@@ -473,6 +475,112 @@ func TestLiveCompactRestoreOnDisable(t *testing.T) {
 	}
 	if err := s.RestoreLiveCompact(disabled); err == nil {
 		t.Fatal("missing backups must fail the restore")
+	}
+}
+
+// A manual compaction owns the live context while it runs: it reads and
+// replaces agentCtx.Messages outside s.mu, so RestoreLiveCompact must not touch
+// cards then. The cards survive and the switch still takes effect afterwards.
+func TestLiveCompactRestoreSkippedWhileCompacting(t *testing.T) {
+	dataDir := t.TempDir()
+	s := lcSession(t, dataDir, true, false)
+	original := historyToMessages(lcRows(5), provider.Model{})
+	s.agentCtx.Messages = append(agentcore.MessageList(nil), original...)
+	update := s.prepareNextTurn(context.Background(), s.agentCtx)
+	if update == nil {
+		t.Fatal("expected cuts")
+	}
+	s.agentCtx.Messages = *update.Messages
+	if got := lcCardCount(s.agentCtx.Messages); got != 3 {
+		t.Fatalf("expected 3 cards, got %d", got)
+	}
+	disabled := s.params
+	disabled.LiveCompact = &protocol.LiveCompactParams{Enabled: lcBool(false), StartTokens: lcInt(1000)}
+
+	s.mu.Lock()
+	s.compacting = true
+	s.mu.Unlock()
+	if err := s.RestoreLiveCompact(disabled); err != nil {
+		t.Fatalf("restore during compaction must be a no-op, got %v", err)
+	}
+	if got := lcCardCount(s.agentCtx.Messages); got != 3 {
+		t.Fatalf("restore during compaction changed the cards: %d", got)
+	}
+
+	s.mu.Lock()
+	s.compacting = false
+	s.mu.Unlock()
+	if err := s.RestoreLiveCompact(disabled); err != nil {
+		t.Fatalf("restore after compaction: %v", err)
+	}
+	if got := lcCardCount(s.agentCtx.Messages); got != 0 {
+		t.Fatalf("restore after compaction left %d cards", got)
+	}
+}
+
+// RuntimeFor must treat a compacting session as busy, exactly like Prompt and
+// Compact do: reusing it would race the compaction and (with the switch
+// turned off in the same prompt) lose the restore for good, because UpdateParams
+// would record the new settings without restoring the cards.
+func TestLiveCompactRuntimeForBusyWhileCompacting(t *testing.T) {
+	dataDir := t.TempDir()
+	host := revisionHost{fakeHost: &fakeHost{sessionMessages: lcRows(5)}, updatedAt: "2026-12-23T00:00:00Z"}
+	manager := NewManager(Options{
+		Host:     host,
+		Emitter:  &captureEmitter{ch: make(chan protocol.EventEnvelope, 64)},
+		Logger:   log.New(io.Discard, "", 0),
+		StreamFn: textStream{}.Stream,
+		Model:    provider.Model{Provider: "desktop", ID: "test-model", ContextWindow: 200000},
+	})
+	params := historyTestParams("", "")
+	params.SessionID = "session-busy-compacting"
+	params.ScratchDir = dataDir
+	params.LiveCompact = &protocol.LiveCompactParams{
+		Enabled: lcBool(true), StartTokens: lcInt(1000), RecallTool: lcBool(false),
+	}
+	session, err := manager.RuntimeFor(context.Background(), params)
+	if err != nil {
+		t.Fatalf("RuntimeFor: %v", err)
+	}
+	update := session.prepareNextTurn(context.Background(), session.agentCtx)
+	if update == nil {
+		t.Fatal("expected cuts")
+	}
+	session.agentCtx.Messages = *update.Messages
+	if got := lcCardCount(session.agentCtx.Messages); got != 3 {
+		t.Fatalf("expected 3 cards, got %d", got)
+	}
+
+	session.mu.Lock()
+	session.compacting = true
+	session.mu.Unlock()
+	params.LiveCompact = &protocol.LiveCompactParams{
+		Enabled: lcBool(false), StartTokens: lcInt(1000), RecallTool: lcBool(false),
+	}
+	_, err = manager.RuntimeFor(context.Background(), params)
+	var rpcErr *jsonrpc.Error
+	if !errors.As(err, &rpcErr) {
+		t.Fatalf("expected a JSON-RPC error while compacting, got %v", err)
+	}
+	if data, ok := rpcErr.Data.(map[string]string); !ok || data["errorCode"] != "AGENT_BUSY" {
+		t.Fatalf("expected AGENT_BUSY, got %v", err)
+	}
+	if got := lcCardCount(session.agentCtx.Messages); got != 3 {
+		t.Fatalf("a busy session must keep its cards: %d", got)
+	}
+
+	session.mu.Lock()
+	session.compacting = false
+	session.mu.Unlock()
+	restored, err := manager.RuntimeFor(context.Background(), params)
+	if err != nil {
+		t.Fatalf("RuntimeFor after compaction: %v", err)
+	}
+	if restored != session {
+		t.Fatal("the restore must reuse the runtime once the compaction settled")
+	}
+	if got := lcCardCount(restored.agentCtx.Messages); got != 0 {
+		t.Fatalf("the deferred restore left %d cards", got)
 	}
 }
 

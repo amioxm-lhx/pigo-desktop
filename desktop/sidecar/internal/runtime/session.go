@@ -736,6 +736,17 @@ func (s *Session) Running() bool {
 	return s.running
 }
 
+// Busy reports whether a turn or a manual compaction is in flight. The
+// compaction path reads and replaces agentCtx.Messages outside s.mu, so any
+// caller that would mutate the live context or swap params first (refreshing
+// history, restoring live-compact cards, UpdateParams) must treat a compacting
+// session as busy, exactly like Prompt and Compact themselves do.
+func (s *Session) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running || s.compacting
+}
+
 // CurrentTurnID returns the turn in flight (empty when idle).
 func (s *Session) CurrentTurnID() string {
 	s.mu.Lock()
