@@ -20,6 +20,7 @@ mod git_clone;
 mod importer;
 mod importer_opencode_sqlite;
 mod launch;
+mod live_compact;
 mod market;
 mod mcp;
 mod model_config_import;

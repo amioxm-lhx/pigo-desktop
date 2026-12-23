@@ -414,6 +414,21 @@ type PromptParams struct {
 	ProjectInstructions json.RawMessage `json:"projectInstructions"`
 	ProjectMemory       string          `json:"projectMemory"`
 	ScratchDir          string          `json:"scratchDir"`
+
+	// LiveCompact carries the optional turn_end local-reduction settings.
+	// Pointer fields follow the "zero value means unset, use Go-side defaults"
+	// convention; a missing object disables the feature entirely.
+	LiveCompact *LiveCompactParams `json:"liveCompact,omitempty"`
+}
+
+// LiveCompactParams mirrors the host's liveCompact settings object.
+type LiveCompactParams struct {
+	Enabled        *bool `json:"enabled,omitempty"`
+	StartTokens    *int  `json:"startTokens,omitempty"`
+	KeepRounds     *int  `json:"keepRounds,omitempty"`
+	ChunkMinTokens *int  `json:"chunkMinTokens,omitempty"`
+	RequireBackup  *bool `json:"requireBackup,omitempty"`
+	RecallTool     *bool `json:"recallTool,omitempty"`
 }
 
 // ToolDefinition is one entry of the host tool catalog (tools.list).

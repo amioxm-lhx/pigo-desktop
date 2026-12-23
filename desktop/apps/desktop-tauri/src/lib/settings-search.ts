@@ -89,6 +89,10 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.contextUsageDisplayRemaining",
       "settings.contextUsageDisplayUsed",
       "settings.largePasteThreshold",
+      "settings.liveCompactTitle",
+      "settings.liveCompactEnabled",
+      "settings.liveCompactRecall",
+      "settings.liveCompactStatsTitle",
     ],
   },
   {

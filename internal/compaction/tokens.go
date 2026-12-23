@@ -11,6 +11,7 @@ package compaction
 
 import (
 	"encoding/json"
+	"unicode"
 
 	"github.com/smallnest/pigo/internal/agentcore"
 )
@@ -78,6 +79,21 @@ const estimatedImageChars = 4800
 // charsPerToken is the conservative characters-per-token divisor pi uses.
 const charsPerToken = 4
 
+// EstimatorVersion names the weighted-rune token estimator. Live Compact stores
+// it with its stats so stale token figures can be recomputed after upgrades
+// without discarding still-valid cards.
+const EstimatorVersion = "weighted-rune-v1"
+
+// Per-rune weights in "character" units (divided by charsPerToken). ASCII text
+// keeps the historical 4 chars per token; CJK/kana/hangul cost 6 (1.5 tokens
+// per rune, a conservative Chinese estimate); other non-ASCII runes (emoji,
+// accented letters, etc.) cost 2 (0.5 tokens per rune).
+const (
+	asciiRuneWeight = 1
+	otherRuneWeight = 2
+	cjkRuneWeight   = 6
+)
+
 // ceilDiv returns ceil(a / b) for non-negative a and positive b.
 func ceilDiv(a, b int) int {
 	if a <= 0 {
@@ -86,27 +102,112 @@ func ceilDiv(a, b int) int {
 	return (a + b - 1) / b
 }
 
-// contentListChars sums the character footprint of a content list, counting
-// text/thinking/toolCall blocks by their text length and each image block as a
-// fixed estimatedImageChars, mirroring pi's estimateTextAndImageContentChars
-// plus its assistant-block handling.
+// isCJKRune reports whether r belongs to the scripts whose tokenizers treat a
+// rune as roughly a whole token or more: Han, Hangul, kana, and the CJK
+// punctuation/fullwidth blocks that travel with them.
+func isCJKRune(r rune) bool {
+	if unicode.In(r, unicode.Han, unicode.Hangul, unicode.Hiragana, unicode.Katakana) {
+		return true
+	}
+	switch {
+	case r >= 0x1100 && r <= 0x11ff, // Hangul Jamo
+		r >= 0x3000 && r <= 0x303f, // CJK symbols and punctuation
+		r >= 0x31c0 && r <= 0x31ff, // CJK strokes / katakana extensions
+		r >= 0xfe30 && r <= 0xfe4f, // CJK compatibility forms
+		r >= 0xff00 && r <= 0xffef: // halfwidth/fullwidth forms
+		return true
+	}
+	return false
+}
+
+// runeWeight returns the weighted character cost of one rune.
+func runeWeight(r rune) int {
+	if r < 0x80 {
+		return asciiRuneWeight
+	}
+	if isCJKRune(r) {
+		return cjkRuneWeight
+	}
+	return otherRuneWeight
+}
+
+// weightedRuneCount returns the weighted character footprint of text.
+func weightedRuneCount(text string) int {
+	total := 0
+	for _, r := range text {
+		total += runeWeight(r)
+	}
+	return total
+}
+
+// EstimateTextTokens is the single weighted-rune token estimate for a plain
+// string. Every context-accounting site (messages, compaction summaries, Live
+// Compact sizes and cards) routes through this helper.
+func EstimateTextTokens(text string) int {
+	return ceilDiv(weightedRuneCount(text), charsPerToken)
+}
+
+// RuneLimitForPrefix returns the number of leading runes of text whose weighted
+// footprint fits within tokens. It converts a token budget into a rune limit
+// using the same weights as EstimateTextTokens, so callers never re-derive
+// their own scale.
+func RuneLimitForPrefix(text string, tokens int) int {
+	if tokens <= 0 {
+		return 0
+	}
+	budget := tokens * charsPerToken
+	used, count := 0, 0
+	for _, r := range text {
+		weight := runeWeight(r)
+		if used+weight > budget {
+			break
+		}
+		used += weight
+		count++
+	}
+	return count
+}
+
+// RuneLimitForSuffix is the mirror of RuneLimitForPrefix for the tail of text.
+func RuneLimitForSuffix(text string, tokens int) int {
+	if tokens <= 0 {
+		return 0
+	}
+	budget := tokens * charsPerToken
+	runes := []rune(text)
+	used, count := 0, 0
+	for i := len(runes) - 1; i >= 0; i-- {
+		weight := runeWeight(runes[i])
+		if used+weight > budget {
+			break
+		}
+		used += weight
+		count++
+	}
+	return count
+}
+
+// contentListChars sums the weighted character footprint of a content list,
+// counting text/thinking/toolCall blocks by their weighted rune count and each
+// image block as a fixed estimatedImageChars, mirroring pi's
+// estimateTextAndImageContentChars plus its assistant-block handling.
 func contentListChars(content agentcore.ContentList) int {
 	chars := 0
 	for _, block := range content {
 		switch c := block.(type) {
 		case agentcore.TextContent:
-			chars += len(c.Text)
+			chars += weightedRuneCount(c.Text)
 		case agentcore.ThinkingContent:
-			chars += len(c.Thinking)
+			chars += weightedRuneCount(c.Thinking)
 		case agentcore.ToolCallContent:
 			// name + serialized arguments, matching pi's toolCall accounting.
-			chars += len(c.Name)
+			chars += weightedRuneCount(c.Name)
 			if len(c.Arguments) > 0 {
-				chars += len(c.Arguments)
+				chars += weightedRuneCount(string(c.Arguments))
 			} else {
 				// nil/empty RawMessage serializes to "null" downstream.
 				b, _ := json.Marshal(json.RawMessage(c.Arguments))
-				chars += len(b)
+				chars += weightedRuneCount(string(b))
 			}
 		case agentcore.ImageContent:
 			chars += estimatedImageChars
@@ -116,7 +217,7 @@ func contentListChars(content agentcore.ContentList) int {
 }
 
 // EstimateTokens returns a conservative token estimate for one message using
-// the same character heuristic as pi's estimateTokens (ceil(chars / 4)).
+// the weighted-rune heuristic (ceil(weighted chars / 4)).
 func EstimateTokens(msg agentcore.Message) int {
 	switch m := msg.(type) {
 	case agentcore.UserMessage:
@@ -127,7 +228,7 @@ func EstimateTokens(msg agentcore.Message) int {
 		return ceilDiv(contentListChars(m.Content), charsPerToken)
 	case agentcore.CompactionMessage:
 		// A compaction checkpoint replays as its summary text; estimate from it.
-		return ceilDiv(len(m.Summary), charsPerToken)
+		return EstimateTextTokens(m.Summary)
 	default:
 		return 0
 	}

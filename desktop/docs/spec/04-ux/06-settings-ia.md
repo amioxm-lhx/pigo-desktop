@@ -128,14 +128,22 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
   selector is the only configured-state indicator; status text is reserved for
   the default, fallback, and no-effective-shell cases. A Bash turn verifies its
   pinned ID/dialect before execution.
-- Context management has **no card and no controls** (D200 / ADR 0061, kept by
-  D203 / ADR 0064). Automatic protection is always on and its budgets and
-  retention limits are derived from the active model's window, so there is
-  nothing a user could tune from here — the reference implementation does not
-  expose these values either. Settings search indexes no compaction keys.
-  Manual `/compact` remains available from the command palette for an idle
-  session; the transcript shows where each compaction happened and the context
-  usage inspector shows whether a checkpoint is installed.
+- Automatic context management still has **no card and no controls** (D200 /
+  ADR 0061, kept by D203 / ADR 0064). Automatic protection is always on and its
+  budgets and retention limits are derived from the active model's window, so
+  there is nothing a user could tune from here — the reference implementation
+  does not expose these values either. Settings search indexes no
+  auto-compaction keys. Manual `/compact` remains available from the command
+  palette for an idle session; the transcript shows where each compaction
+  happened and the context usage inspector shows whether a checkpoint is
+  installed.
+- The **Live Compact** card (ADR 0260 / D423) is a separate, optional,
+  **default-off** capability, not the removed auto-compaction budget knob. It
+  has an enable toggle, a recall-tool toggle (usable only while enabled), and a
+  read-only stats line. It controls only the turn-end local reduction of older
+  tool results; the chat still shows the original output and the original text
+  is backed up before any cut. Settings search indexes only these Live Compact
+  keys, and the card lives on the AI tab after Defaults.
 
 Token usage is **not a Settings destination** (D335 / ADR 0173). Completed-turn
 history stays host-owned (`session.endTurn.usage`, `stats.getTokenUsageHistory`).
@@ -603,9 +611,11 @@ system while preserving their different data ownership:
 17. Developer tools remain unavailable by default; enabling developer mode
     unlocks the localized Settings action and platform shortcuts, persists
     across restart, and disabling it closes an open console
-18. Context management exposes no settings at all; protection is always on and
-    its budgets scale with the active model's context window, so no persisted
-    value can leave a small-window model uncompactable or the guard disabled
+18. Automatic context management exposes no settings at all; protection is
+    always on and its budgets scale with the active model's context window, so
+    no persisted value can leave a small-window model uncompactable or the
+    guard disabled. Live Compact is a separate, default-off card (ADR 0260)
+    that controls only turn-end local reduction, not those budgets
 19. The default operating-mode selector contains Agent, Plan, and Goal; legacy
     Chat values migrate to Plan and do not reappear as a selectable option
 20. Command shell selection persists a platform-valid catalog ID, exposes

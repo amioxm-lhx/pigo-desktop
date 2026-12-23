@@ -220,6 +220,12 @@ func (s *Session) RefreshIfChanged(ctx context.Context, params protocol.PromptPa
 		CurrentContent:       params.Content,
 		Model:                s.model,
 	})
+	// Replay the edit table onto the snapshot before comparing signatures.
+	// Without this, a card-bearing live context is mistaken for a host rewrite
+	// and rolled back to the original tool output on the next prompt. The gate
+	// is the incoming prompt's setting, so turning the switch off restores the
+	// original text immediately.
+	snapshot.Messages = s.replayLiveCompact(snapshot.Messages, params)
 
 	s.mu.Lock()
 	if s.running || s.disposed {

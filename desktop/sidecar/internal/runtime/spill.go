@@ -21,32 +21,54 @@ import (
 const spillPreviewBytes = 4_000
 
 // newResultSpiller builds the executor's spill sink for one session. It returns
-// nil (spill disabled, truncation stays in effect) when the data directory or
-// the session id is unusable, matching the host's safe-id rule so a spill path
-// can never escape the scratch base.
-func newResultSpiller(dataDir, sessionID string) agenttool.SpillResultFunc {
-	dataDir = strings.TrimSpace(dataDir)
+// nil (spill disabled, truncation stays in effect) when the scratch directory
+// or the session id is unusable, matching the host's safe-id rule so a spill
+// path can never escape the scratch base.
+//
+// currentScratchDir is read on every call, so a runtime whose params.ScratchDir
+// changes keeps writing into the current directory instead of a captured one.
+func newResultSpiller(currentScratchDir func() string, sessionID string) agenttool.SpillResultFunc {
 	sessionID = strings.TrimSpace(sessionID)
-	if dataDir == "" || !safeSessionID(sessionID) {
+	if currentScratchDir == nil || !safeSessionID(sessionID) {
 		return nil
 	}
-	dir := filepath.Join(dataDir, "scratch", sessionID, "tool-output")
+	if strings.TrimSpace(currentScratchDir()) == "" {
+		return nil
+	}
 	return func(ctx context.Context, toolName, text string) (string, bool) {
 		if err := ctx.Err(); err != nil {
 			return "", false
 		}
-		digest := sha256.Sum256([]byte(text))
-		path := filepath.Join(dir, hex.EncodeToString(digest[:])+".txt")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", false
-		}
-		// Content-addressed: identical results reuse the same file and bytes,
-		// so the reference stays stable across turns (prompt-cache friendly).
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		path, ok := storeToolOutputText(currentScratchDir(), sessionID, text)
+		if !ok {
 			return "", false
 		}
 		return spillPlaceholder(toolName, path, text), true
 	}
+}
+
+// storeToolOutputText writes one tool result into the session's content-
+// addressed output directory and returns its path. It is shared by the spill
+// sink and by live compact's backup store, so a backup is never a second copy
+// of bytes the host already has and the card path is readable by Read.
+func storeToolOutputText(scratchDir, sessionID, text string) (string, bool) {
+	scratchDir = strings.TrimSpace(scratchDir)
+	sessionID = strings.TrimSpace(sessionID)
+	if scratchDir == "" || !safeSessionID(sessionID) {
+		return "", false
+	}
+	dir := filepath.Join(scratchDir, "tool-output")
+	digest := sha256.Sum256([]byte(text))
+	path := filepath.Join(dir, hex.EncodeToString(digest[:])+".txt")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", false
+	}
+	// Content-addressed: identical results reuse the same file and bytes,
+	// so the reference stays stable across turns (prompt-cache friendly).
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return "", false
+	}
+	return path, true
 }
 
 // safeSessionID mirrors host-core's scratch safety rule: only ids that cannot

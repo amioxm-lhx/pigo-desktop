@@ -661,6 +661,51 @@ fn effective_command_shell_id(settings: Option<&Value>) -> Option<String> {
         .map(|shell| shell.id)
 }
 
+/// Validate the optional `liveCompact` settings object (ADR 0260 / D423).
+/// Unknown keys keep the existing permissive settings policy.
+fn validate_live_compact_settings(value: &Value) -> Result<(), JsonRpcError> {
+    let Some(object) = value.as_object() else {
+        return Err(rpc_err(
+            1002,
+            "liveCompact must be an object",
+            "INVALID_PARAMS",
+        ));
+    };
+    for key in ["enabled", "requireBackup", "recallTool"] {
+        if let Some(field) = object.get(key) {
+            if !field.is_boolean() {
+                return Err(rpc_err(
+                    1002,
+                    format!("liveCompact.{key} must be a boolean"),
+                    "INVALID_PARAMS",
+                ));
+            }
+        }
+    }
+    for (key, min, max) in [
+        ("startTokens", 1000_i64, 200000_i64),
+        ("keepRounds", 0, 10),
+        ("chunkMinTokens", 200, 50000),
+    ] {
+        let Some(field) = object.get(key) else { continue };
+        let Some(number) = field.as_i64() else {
+            return Err(rpc_err(
+                1002,
+                format!("liveCompact.{key} must be an integer"),
+                "INVALID_PARAMS",
+            ));
+        };
+        if !(min..=max).contains(&number) {
+            return Err(rpc_err(
+                1002,
+                format!("liveCompact.{key} must be between {min} and {max}"),
+                "INVALID_PARAMS",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
     let Some(object) = value.as_object() else {
         return Ok(());
@@ -685,6 +730,11 @@ fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
     }
     if let Err(message) = crate::network_proxy::validate_network_proxy(value) {
         return Err(rpc_err(1002, message, "INVALID_PARAMS"));
+    }
+    if let Some(live_compact) = object.get("liveCompact") {
+        if !live_compact.is_null() {
+            validate_live_compact_settings(live_compact)?;
+        }
     }
     let Some(shell_value) = object.get("defaultCommandShell") else {
         return Ok(());
@@ -4428,7 +4478,7 @@ mod tests {
     use super::{
         capability_err, handle_request, parse_capability_query, peek_jsonrpc_id, provider_rpc_err,
         resolve_plan_workspace, resolve_tool_workspace, resolve_tool_workspace_for_call, scope_err,
-        skill_err,
+        skill_err, validate_settings_value,
     };
     use crate::plans::{PlanResolveParams, PlanSubmitParams};
     use crate::scheduled;
@@ -7664,5 +7714,36 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM notifications", [], |row| row.get(0))
             .unwrap();
         assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn live_compact_settings_validation() {
+        let legal = json!({
+            "liveCompact": {
+                "enabled": true,
+                "startTokens": 48000,
+                "keepRounds": 3,
+                "chunkMinTokens": 1000,
+                "requireBackup": true,
+                "recallTool": false,
+                "unknownFutureField": "ignored"
+            }
+        });
+        assert!(validate_settings_value(&legal).is_ok());
+        assert!(validate_settings_value(&json!({ "liveCompact": null })).is_ok());
+        for bad in [
+            json!({ "liveCompact": { "enabled": "yes" } }),
+            json!({ "liveCompact": { "requireBackup": 1 } }),
+            json!({ "liveCompact": { "startTokens": 999 } }),
+            json!({ "liveCompact": { "startTokens": 200001 } }),
+            json!({ "liveCompact": { "keepRounds": 11 } }),
+            json!({ "liveCompact": { "chunkMinTokens": 199 } }),
+            json!({ "liveCompact": "on" }),
+        ] {
+            assert!(
+                validate_settings_value(&bad).is_err(),
+                "should reject {bad}"
+            );
+        }
     }
 }

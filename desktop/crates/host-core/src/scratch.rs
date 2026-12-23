@@ -46,6 +46,36 @@ pub fn remove_session_dir(data_dir: &Path, session_id: &str) {
     }
 }
 
+/// Latest modification time anywhere in `path`'s directory tree. Writes to
+/// nested files (tool-output spill, live-compact state) do not update the
+/// session directory's own mtime, so the sweep must look inside.
+fn latest_mtime(path: &Path) -> Option<SystemTime> {
+    let mut latest = std::fs::symlink_metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return latest;
+    };
+    for entry in entries.flatten() {
+        let child = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&child) else {
+            continue;
+        };
+        let candidate = if meta.file_type().is_dir() {
+            latest_mtime(&child)
+        } else {
+            meta.modified().ok()
+        };
+        if let Some(candidate) = candidate {
+            latest = Some(match latest {
+                Some(current) if current >= candidate => current,
+                _ => candidate,
+            });
+        }
+    }
+    latest
+}
+
 /// Startup sweep: drop scratch dirs whose session no longer exists and dirs
 /// untouched for more than MAX_AGE. Covers every path that skipped the
 /// regular per-session cleanup (crash, force-quit, external db edits).
@@ -61,10 +91,7 @@ pub fn sweep(data_dir: &Path, live_session_ids: &HashSet<String>) {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        let stale = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
+        let stale = latest_mtime(&path)
             .and_then(|mtime| now.duration_since(mtime).ok())
             .map(|age| age > MAX_AGE)
             .unwrap_or(false);
@@ -114,5 +141,56 @@ mod tests {
         sweep(dir.path(), &ids);
         assert!(live.exists());
         assert!(!orphan.exists());
+    }
+
+    fn set_mtime(path: &Path, time: SystemTime) {
+        let file = std::fs::File::open(path).unwrap();
+        file.set_modified(time).unwrap();
+    }
+
+    #[test]
+    fn sweep_keeps_live_session_with_recent_nested_write() {
+        let dir = tempdir().unwrap();
+        let live = session_dir(dir.path(), "live").unwrap();
+        let nested = live.join("live-compact");
+        std::fs::create_dir_all(&nested).unwrap();
+        let state = nested.join("state.json");
+        std::fs::write(&state, "{}").unwrap();
+        // Age the session directory itself (and the nested dir) beyond MAX_AGE
+        // while the nested state file stays fresh: the old sweep judged only the
+        // session directory mtime and would delete it.
+        let old = SystemTime::now() - MAX_AGE - Duration::from_secs(3600);
+        set_mtime(&state, old);
+        set_mtime(&nested, old);
+        set_mtime(&live, old);
+        let recent = SystemTime::now();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(&state)
+            .unwrap();
+        file.set_modified(recent).unwrap();
+        drop(file);
+        let mut ids = HashSet::new();
+        ids.insert("live".to_string());
+        sweep(dir.path(), &ids);
+        assert!(state.exists(), "nested recent write must keep the session");
+    }
+
+    #[test]
+    fn sweep_removes_stale_nested_session() {
+        let dir = tempdir().unwrap();
+        let live = session_dir(dir.path(), "stale").unwrap();
+        let nested = live.join("tool-output");
+        std::fs::create_dir_all(&nested).unwrap();
+        let output = nested.join("a.txt");
+        std::fs::write(&output, "x").unwrap();
+        let old = SystemTime::now() - MAX_AGE - Duration::from_secs(3600);
+        set_mtime(&output, old);
+        set_mtime(&nested, old);
+        set_mtime(&live, old);
+        let mut ids = HashSet::new();
+        ids.insert("stale".to_string());
+        sweep(dir.path(), &ids);
+        assert!(!live.exists(), "a fully stale nested tree must still be swept");
     }
 }

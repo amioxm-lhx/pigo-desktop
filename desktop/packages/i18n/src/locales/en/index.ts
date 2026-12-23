@@ -1135,6 +1135,17 @@ export const en = {
     noResults: "No matching settings",
     enterToSend: "Enter to send",
     enterToSendDesc: "Off: press ⌘/Ctrl+Enter to send.",
+    liveCompactTitle: "Live Compact",
+    liveCompactEnabled: "Turn-end local reduction",
+    liveCompactEnabledDesc:
+      "Replace older long tool results with cards at turn end to save context. Off by default; the chat still shows the original output and a backup is written before any cut.",
+    liveCompactRecall: "Recall tool",
+    liveCompactRecallDesc:
+      "Add a tool that reads back the original text of an already-cut result. Only usable while Live Compact is on.",
+    liveCompactStatsTitle: "Reduction stats",
+    liveCompactStats:
+      "{{cuts}} cuts · about {{tokens}} tokens saved · {{bytes}} of originals backed up",
+    liveCompactStatsEmpty: "No cuts yet",
     linkOpenTarget: "Link open destination",
     linkOpenTargetDesc: "Choose where links in chat messages open by default.",
     linkOpenTargetWorkpanel: "Work panel browser",

@@ -278,5 +278,6 @@ Each ADR includes:
 | 0256 | [Reopen the builtin command registry with guardrails](0256-reopen-builtin-command-registry.md) | Accepted (supersedes 0106 in part) |
 | 0257 | [一个文件夹可以同时属于多个逻辑项目，上下文由会话绑定的项目决定](0257-multi-project-root-membership.md) | Accepted (amends 0249) |
 | 0259 | [English and Simplified Chinese are the only shell locales](0259-english-and-simplified-chinese-shell-locales.md) | Accepted (supersedes 0182 / 0183 / 0185; amends 0160) |
+| 0260 | [Live Compact is a turn-end, local, opt-in reduction](0260-live-compact-turn-end-local-reduction.md) | Accepted for implementation (D423; keeps D200 / ADR 0061) |
 | active-turn-steering | Bind Composer steering to the active durable turn | Accepted (active-turn-steering; issue #164) |
 | active-turn-steering | Bind Composer steering to the active durable turn | Accepted (active-turn-steering; issue #164) |

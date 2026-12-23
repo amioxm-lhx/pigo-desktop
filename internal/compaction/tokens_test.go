@@ -2,6 +2,7 @@ package compaction
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/smallnest/pigo/internal/agentcore"
@@ -66,6 +67,53 @@ func TestEstimateTokensAssistantToolCall(t *testing.T) {
 func TestEstimateTokensUnknownRoleZero(t *testing.T) {
 	if got := EstimateTokens(agentcore.ToolResultMessage{}); got != 0 {
 		t.Fatalf("empty tool result: got %d, want 0", got)
+	}
+}
+
+func TestWeightedRuneEstimator(t *testing.T) {
+	if got := EstimateTextTokens("abcdefgh"); got != 2 {
+		t.Fatalf("ASCII estimate = %d, want 2", got)
+	}
+	if got := EstimateTextTokens(""); got != 0 {
+		t.Fatalf("empty estimate = %d, want 0", got)
+	}
+	// CJK costs 6/4 = 1.5 tokens per rune: 1000 Han = 1500 tokens, twice the
+	// old byte/4 estimate (3000 bytes / 4 = 750).
+	cjk := strings.Repeat("中", 1000)
+	if got := EstimateTextTokens(cjk); got != 1500 {
+		t.Fatalf("CJK estimate = %d, want 1500", got)
+	}
+	// Fullwidth punctuation and hangul share the CJK weight.
+	if got := EstimateTextTokens(strings.Repeat("，", 10)); got != 15 {
+		t.Fatalf("fullwidth punctuation estimate = %d, want 15", got)
+	}
+	if got := EstimateTextTokens(strings.Repeat("한", 10)); got != 15 {
+		t.Fatalf("hangul estimate = %d, want 15", got)
+	}
+	// Other non-ASCII (emoji) costs 2/4 = 0.5 tokens per rune.
+	if got := EstimateTextTokens(strings.Repeat("😀", 100)); got != 50 {
+		t.Fatalf("emoji estimate = %d, want 50", got)
+	}
+	// The compaction summary uses the same weight as text.
+	summary := agentcore.CompactionMessage{RoleField: agentcore.RoleCompaction, Summary: cjk}
+	if got := EstimateTokens(summary); got != 1500 {
+		t.Fatalf("summary estimate = %d, want 1500", got)
+	}
+	if got := EstimateTokens(userMsg(cjk)); got != 1500 {
+		t.Fatalf("message estimate = %d, want 1500", got)
+	}
+	// Rune limits convert a token budget with the same weights.
+	if got := RuneLimitForPrefix("中文abc", 3); got != 2 {
+		t.Fatalf("RuneLimitForPrefix = %d, want 2", got)
+	}
+	if got := RuneLimitForPrefix("abcdefgh", 2); got != 8 {
+		t.Fatalf("RuneLimitForPrefix ASCII = %d, want 8", got)
+	}
+	if got := RuneLimitForSuffix("abc中文", 3); got != 2 {
+		t.Fatalf("RuneLimitForSuffix = %d, want 2", got)
+	}
+	if got := RuneLimitForPrefix("中文", 0); got != 0 {
+		t.Fatalf("zero budget limit = %d, want 0", got)
 	}
 }
 

@@ -164,7 +164,11 @@ func (m *Manager) RuntimeFor(ctx context.Context, params protocol.PromptParams) 
 
 	m.mu.Lock()
 	existing := m.sessions[sessionID]
-	if existing != nil && existing.Running() {
+	// A compacting session counts as busy too: the compaction path reads and
+	// replaces the live context outside s.mu, so reusing the runtime now would
+	// race it and lose any pending live-compact restore. Prompt and Compact
+	// answer the same AGENT_BUSY for this state.
+	if existing != nil && existing.Busy() {
 		m.mu.Unlock()
 		return nil, jsonrpc.AppError("AGENT_BUSY", "session already has an active turn")
 	}
@@ -187,8 +191,14 @@ func (m *Manager) RuntimeFor(ctx context.Context, params protocol.PromptParams) 
 		if err := existing.RefreshIfChanged(ctx, params); err != nil {
 			logf(logger, "session %s: history refresh skipped: %v", sessionID, err)
 		}
-		existing.UpdateParams(params)
-		return existing, nil
+		if err := existing.RestoreLiveCompact(params); err != nil {
+			logf(logger, "session %s: live compact restore failed, rebuilding runtime: %v", sessionID, err)
+			m.Dispose(sessionID)
+			existing = nil
+		} else {
+			existing.UpdateParams(params)
+			return existing, nil
+		}
 	}
 
 	session, err := NewSession(ctx, host, emitter, logger, params, streamFn, modelOverride)

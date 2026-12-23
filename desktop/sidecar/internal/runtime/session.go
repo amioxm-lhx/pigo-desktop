@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -59,15 +58,18 @@ type Session struct {
 	turnEpoch             int
 	turnSubagentUsage     *protocol.MessageUsage
 
-	mu                sync.Mutex
-	refreshMu         sync.Mutex
-	running           bool
-	currentTurn       string
-	cancel            context.CancelFunc
-	stopFlag          bool
-	disposed          bool
-	assistantIDs      []string
-	toolErrors        map[string]bool
+	mu           sync.Mutex
+	refreshMu    sync.Mutex
+	running      bool
+	currentTurn  string
+	cancel       context.CancelFunc
+	stopFlag     bool
+	disposed     bool
+	assistantIDs []string
+	toolErrors   map[string]bool
+	// turnToolCalls holds the tool call ids produced in the current turn. Live
+	// compact never cuts a result the model has not seen yet.
+	turnToolCalls     map[string]struct{}
 	pendingTools      int
 	steering          []agentcore.AgentMessage
 	pendingAskTools   map[string]*pendingAsk
@@ -80,6 +82,17 @@ type Session struct {
 
 	compactionGeneration int
 	compactionOutcomes   []compactionOutcome
+
+	// Durable edit table for turn_end live compact (nil when disabled or when
+	// neither params.ScratchDir nor PI_DESKTOP_DATA_DIR is available).
+	liveCompact *liveCompactRuntime
+	// recallRegistered records whether LiveCompactRecall is in this session's
+	// tool table, so a recallTool toggle is detected even if the caller reuses
+	// the same params pointer across prompts.
+	recallRegistered bool
+	// scratchDir is the current per-session scratch root; spill and live compact
+	// both write under it and follow UpdateParams.
+	scratchDir string
 }
 
 // NewSession builds one runtime from a prompt binding.
@@ -104,6 +117,7 @@ func NewSession(
 		baseURL:           providerBaseURL(params.Provider),
 		apiStyle:          resolveAPIStyle(params.Provider.APIStyle, params.Provider.ModelConfig),
 		toolErrors:        map[string]bool{},
+		turnToolCalls:     map[string]struct{}{},
 		pendingAskTools:   map[string]*pendingAsk{},
 		planningState:     planningStateForMode(params.Mode),
 		subagents:         params.Subagents,
@@ -112,6 +126,9 @@ func NewSession(
 		delegations:       map[string]*delegationRecord{},
 		liveTools:         map[string]agentcore.AgentTool{},
 	}
+
+	session.scratchDir = resolveLiveCompactScratchDir(params, session.sessionID)
+	session.liveCompact = newLiveCompactRuntime(session.scratchDir, session.sessionID)
 
 	model := modelOverride
 	if streamOverride != nil {
@@ -160,6 +177,10 @@ func NewSession(
 		newSubmitContractTool(session, KindPlan),
 		newSubmitContractTool(session, KindGoal),
 	)
+	if session.liveCompactRecallEnabled(params) {
+		tools = append(tools, newLiveCompactRecallTool(session))
+		session.recallRegistered = true
+	}
 	session.liveTools = make(map[string]agentcore.AgentTool, len(tools))
 	for _, tool := range tools {
 		session.liveTools[tool.Name()] = tool
@@ -187,7 +208,7 @@ func NewSession(
 	}); err != nil {
 		logf(logger, "session %s: history restore skipped: %v", session.sessionID, err)
 	} else {
-		session.agentCtx.Messages = history.Messages
+		session.agentCtx.Messages = session.replayLiveCompact(history.Messages, params)
 		session.historyRevision = history.Revision
 		session.compactionGeneration = history.Generation
 	}
@@ -234,7 +255,7 @@ func NewSession(
 				BeforeToolCall: session.beforeToolCall,
 				AfterToolCall:  session.afterToolCall,
 				CrushResult:    crushResult,
-				SpillResult:    newResultSpiller(os.Getenv("PI_DESKTOP_DATA_DIR"), session.sessionID),
+				SpillResult:    newResultSpiller(session.currentScratchDir, session.sessionID),
 			},
 		},
 		EventBuffer:  64,
@@ -254,6 +275,7 @@ func NewSession(
 	// the same way, so a provider row without a context size keeps its old
 	// behavior instead of compacting on every turn.
 	session.runCfg.Compaction = compaction.SettingsForWindow(session.model.ContextWindow)
+	session.runCfg.PrepareNextTurn = session.prepareNextTurn
 	return session, nil
 }
 
@@ -306,6 +328,7 @@ func (s *Session) Prompt(turnID, userMessageID, content string) error {
 	s.assistantIDs = nil
 	s.pendingTools = 0
 	s.toolErrors = map[string]bool{}
+	s.turnToolCalls = map[string]struct{}{}
 	s.steering = nil
 	turnCtx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
@@ -394,12 +417,22 @@ func (s *Session) emitAgentEndLocked(turnID string) {
 	}
 }
 
+// currentScratchDir returns the scratch root the current prompt params point
+// at. The spill sink calls it on every spill so a ScratchDir change follows the
+// runtime instead of writing into a captured directory.
+func (s *Session) currentScratchDir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scratchDir
+}
+
 // UpdateParams refreshes the prompt inputs for a reused runtime. The caller
 // guarantees the session is idle.
 func (s *Session) UpdateParams(params protocol.PromptParams) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.params = params
+	s.scratchDir = resolveLiveCompactScratchDir(params, s.sessionID)
 	// Rebuild the system prompt on every turn: the desktop re-sends the Repo
 	// Wiki brief each round, and BuildSystemPrompt is pure, so any of its four
 	// rebuild sites could otherwise drop a changed brief (plan §8.4).
@@ -588,6 +621,7 @@ func (s *Session) ExecuteApprovedPlan(execution protocol.PlanExecution, turnID s
 	s.assistantIDs = nil
 	s.pendingTools = 0
 	s.toolErrors = map[string]bool{}
+	s.turnToolCalls = map[string]struct{}{}
 	s.steering = nil
 	s.overflowCompacted = false
 	turnCtx, cancel := context.WithCancel(context.Background())
@@ -702,6 +736,17 @@ func (s *Session) Running() bool {
 	return s.running
 }
 
+// Busy reports whether a turn or a manual compaction is in flight. The
+// compaction path reads and replaces agentCtx.Messages outside s.mu, so any
+// caller that would mutate the live context or swap params first (refreshing
+// history, restoring live-compact cards, UpdateParams) must treat a compacting
+// session as busy, exactly like Prompt and Compact themselves do.
+func (s *Session) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running || s.compacting
+}
+
 // CurrentTurnID returns the turn in flight (empty when idle).
 func (s *Session) CurrentTurnID() string {
 	s.mu.Lock()
@@ -725,6 +770,12 @@ func (s *Session) Matches(params protocol.PromptParams) bool {
 		return false
 	}
 	if s.mode != normalizeMode(params.Mode) {
+		return false
+	}
+	// The recall tool is registered only at session construction, so toggling
+	// it must rebuild the runtime. Other liveCompact fields are read per prompt
+	// and need no rebuild.
+	if s.recallRegistered != s.liveCompactRecallEnabled(params) {
 		return false
 	}
 	return s.matchProvider(params.Provider)
@@ -811,6 +862,13 @@ func (s *Session) consumeToolError(id string) bool {
 }
 
 func (s *Session) afterToolCall(_ context.Context, call agentcore.AgentToolCall, _ agentcore.AgentToolResult, _ bool) *agentcore.AfterToolCallResult {
+	// Success and failure both count: the model has just seen this result, so
+	// live compact must not cut it in the same turn.
+	s.mu.Lock()
+	if s.turnToolCalls != nil {
+		s.turnToolCalls[call.ID] = struct{}{}
+	}
+	s.mu.Unlock()
 	if !s.consumeToolError(call.ID) {
 		return nil
 	}

@@ -176,6 +176,7 @@ PI-Desktop is designed around persistent projects and long-running sessions rath
 - Use slash commands
 - Review diffs and command output
 - Keep streaming responses checkpointed so interrupted work can recover whenever possible
+- Optionally turn on Live Compact to card older long tool results at turn end (default off; originals stay in the chat and are backed up)
 
 ### Delegate to Subagents
 

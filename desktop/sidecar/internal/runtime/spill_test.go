@@ -11,7 +11,8 @@ import (
 
 func TestResultSpillerPersistsAndReferencesFullOutput(t *testing.T) {
 	dataDir := t.TempDir()
-	spill := newResultSpiller(dataDir, "session-1")
+	scratch := filepath.Join(dataDir, "scratch", "session-1")
+	spill := newResultSpiller(func() string { return scratch }, "session-1")
 	if spill == nil {
 		t.Fatal("spiller must be enabled for a usable data dir and session id")
 	}
@@ -59,13 +60,17 @@ func TestResultSpillerDisabledWhenUnsafe(t *testing.T) {
 		dataDir   string
 		sessionID string
 	}{
-		{"empty data dir", "", "session-1"},
+		{"empty scratch dir", "", "session-1"},
 		{"empty session", t.TempDir(), ""},
 		{"path traversal", t.TempDir(), "../escape"},
 	} {
-		if spill := newResultSpiller(tc.dataDir, tc.sessionID); spill != nil {
+		scratch := tc.dataDir
+		if spill := newResultSpiller(func() string { return scratch }, tc.sessionID); spill != nil {
 			t.Fatalf("%s: spiller must be disabled", tc.name)
 		}
+	}
+	if spill := newResultSpiller(nil, "session-1"); spill != nil {
+		t.Fatal("nil scratch dir source must disable the spiller")
 	}
 }
 
@@ -74,7 +79,7 @@ func TestResultSpillerFailsOpenWhenDirectoryUnwritable(t *testing.T) {
 	if err := os.WriteFile(dataDir, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	spill := newResultSpiller(dataDir, "session-1")
+	spill := newResultSpiller(func() string { return dataDir }, "session-1")
 	if spill == nil {
 		t.Fatal("spiller construction must not depend on the directory existing")
 	}

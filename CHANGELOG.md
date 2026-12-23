@@ -12,6 +12,19 @@ interactive REPL/TUI.
 ## [Unreleased]
 
 ### Added
+- **Desktop: optional turn-end Live Compact** (ADR 0260 / D423). At each
+  `turn_end`, older finished long tool results in the model-facing context are
+  replaced with deterministic cards; the host transcript and UI keep the
+  original output, which is backed up first (fail-closed). Default off, with a
+  new AI settings card, optional `LiveCompactRecall` tool and a read-only
+  `pi-desktop/liveCompact/stats` RPC. Auto-compaction budgets stay derived from
+  the model window and are not user-tunable.
+- **Context accounting: weighted-rune token estimator**. `internal/compaction`
+  now estimates ASCII at 1 weight unit per rune, CJK/kana/hangul at 6 and other
+  non-ASCII at 2 (divided by 4), and compaction summaries, Live Compact sizes
+  and card previews all share this helper. Chinese sessions previously
+  under-estimated usage about 2x; auto-compaction now triggers earlier and
+  `FindCutPoint`'s `KeepRecentTokens` retains fewer recent messages in Chinese.
 - **Desktop: delete a project without touching its files** (ADR 0258). A
   project's conversations, scheduled tasks, project memory/instructions and
   owned `projects` rows are removed in one transaction, while the project

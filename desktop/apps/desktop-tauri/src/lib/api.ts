@@ -418,6 +418,15 @@ export const api = {
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
+  /** Aggregate of the per-session Live Compact edit tables (ADR 0260). */
+  liveCompactStats: () =>
+    invoke<{
+      sessions: number;
+      cuts: number;
+      savedTokens: number;
+      backupBytes: number;
+      lastCutAt: string | null;
+    }>(IPC.invoke.liveCompactStats),
   testNetworkProxy: (settings: unknown) =>
     invoke<{ ok: boolean; error?: string }>(IPC.invoke.networkProxyTest, settings),
   /** Installed system font families (the Tauri shell, cached briefly). */
