@@ -301,9 +301,16 @@ func (s *Session) addSubagentUsage(usage *agentcore.Usage) {
 	if s.turnSubagentUsage == nil {
 		s.turnSubagentUsage = &protocol.MessageUsage{}
 	}
-	s.turnSubagentUsage.InputTokens += usage.InputTokens
-	s.turnSubagentUsage.OutputTokens += usage.OutputTokens
-	s.turnSubagentUsage.TotalTokens = s.turnSubagentUsage.InputTokens + s.turnSubagentUsage.OutputTokens
+	converted := toMessageUsage(usage)
+	s.turnSubagentUsage.InputTokens += converted.InputTokens
+	s.turnSubagentUsage.OutputTokens += converted.OutputTokens
+	s.turnSubagentUsage.CacheReadTokens += converted.CacheReadTokens
+	s.turnSubagentUsage.CacheWriteTokens += converted.CacheWriteTokens
+	// InputTokens is already the uncached portion here, so the absolute total has
+	// to add the accumulated cache back instead of reusing the field above.
+	s.turnSubagentUsage.TotalTokens = s.turnSubagentUsage.InputTokens +
+		s.turnSubagentUsage.CacheReadTokens + s.turnSubagentUsage.CacheWriteTokens +
+		s.turnSubagentUsage.OutputTokens
 	s.mu.Unlock()
 }
 

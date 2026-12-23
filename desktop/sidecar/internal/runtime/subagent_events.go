@@ -166,13 +166,7 @@ func (m *subagentEventMapper) onMessageEnd(event agentcore.MessageEndEvent) {
 		status = protocol.StatusAborted
 	}
 	message := m.uiMessage(assistant, status)
-	if assistant.Usage != nil {
-		message.Usage = &protocol.MessageUsage{
-			InputTokens:  assistant.Usage.InputTokens,
-			OutputTokens: assistant.Usage.OutputTokens,
-			TotalTokens:  assistant.Usage.InputTokens + assistant.Usage.OutputTokens,
-		}
-	}
+	message.Usage = toMessageUsage(assistant.Usage)
 	if status == protocol.StatusError {
 		failure := classifyAssistantFailure(assistant).AppError()
 		message.Error = &failure

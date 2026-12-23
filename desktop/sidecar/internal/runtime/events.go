@@ -160,6 +160,44 @@ func (m *eventMapper) onMessageUpdate(event agentcore.MessageUpdateEvent) {
 	m.emit(update)
 }
 
+// toMessageUsage converts provider usage onto the protocol shape, turning the
+// total prompt count into the uncached portion the renderer expects.
+//
+// Providers report InputTokens as the whole prompt: Anthropic folds cache reads
+// and cache creations into it (12 uncached + 400 read + 50 write = 462), and
+// OpenAI's prompt_tokens already includes prompt_tokens_details.cached_tokens.
+// The renderer defines usage.inputTokens as the uncached part and re-adds the
+// cache fields itself:
+//
+//	context-usage.ts calculateCacheRate()     -> promptTokens = inputTokens + cacheReadTokens
+//	context-usage.ts contextOccupancyTokens() -> input + output + reasoning + cacheRead + cacheWrite
+//
+// Forwarding the provider number unchanged would count every cached token twice
+// (a 100-token prompt with 80 cached would render as 180) and would divide the
+// hit rate by the wrong denominator (80/100 = 44% instead of 80%).
+//
+// TotalTokens stays the absolute prompt + output total and is computed from the
+// unconverted InputTokens: the renderer's usageTokenTotal() prefers that field,
+// so deriving it from the uncached value would silently drop the whole cache.
+func toMessageUsage(usage *agentcore.Usage) *protocol.MessageUsage {
+	if usage == nil {
+		return nil
+	}
+	uncached := usage.InputTokens - usage.CacheReadTokens - usage.CacheWriteTokens
+	if uncached < 0 {
+		// A gateway that reports cache counts outside InputTokens would go
+		// negative; clamp the exposed portion and keep TotalTokens honest.
+		uncached = 0
+	}
+	return &protocol.MessageUsage{
+		InputTokens:      uncached,
+		OutputTokens:     usage.OutputTokens,
+		CacheReadTokens:  usage.CacheReadTokens,
+		CacheWriteTokens: usage.CacheWriteTokens,
+		TotalTokens:      usage.InputTokens + usage.OutputTokens,
+	}
+}
+
 func (m *eventMapper) onMessageEnd(event agentcore.MessageEndEvent) {
 	assistant, ok := event.Message.(agentcore.AssistantMessage)
 	if !ok {
@@ -178,13 +216,7 @@ func (m *eventMapper) onMessageEnd(event agentcore.MessageEndEvent) {
 		status = protocol.StatusAborted
 	}
 	message := m.uiMessage(assistant, status)
-	if assistant.Usage != nil {
-		message.Usage = &protocol.MessageUsage{
-			InputTokens:  assistant.Usage.InputTokens,
-			OutputTokens: assistant.Usage.OutputTokens,
-			TotalTokens:  assistant.Usage.InputTokens + assistant.Usage.OutputTokens,
-		}
-	}
+	message.Usage = toMessageUsage(assistant.Usage)
 	var appErr *protocol.AppError
 	if status == protocol.StatusError {
 		failure := classifyAssistantFailure(assistant).AppError()

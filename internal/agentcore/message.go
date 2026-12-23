@@ -34,9 +34,21 @@ type Message interface {
 type AgentMessage = Message
 
 // Usage reports token accounting for an assistant response.
+//
+// InputTokens is the whole prompt, including the portions reported in the two
+// cache fields below: Anthropic folds cache reads and cache creations into it,
+// and OpenAI's prompt_tokens already includes the cached_tokens subset.
+// Consumers that want the uncached prompt portion must subtract them.
 type Usage struct {
 	InputTokens  int `json:"inputTokens"`
 	OutputTokens int `json:"outputTokens"`
+	// CacheReadTokens is the prompt tokens served from the provider's prompt
+	// cache (OpenAI prompt_tokens_details.cached_tokens, DeepSeek
+	// prompt_cache_hit_tokens, Anthropic cache_read_input_tokens).
+	CacheReadTokens int `json:"cacheReadTokens,omitempty"`
+	// CacheWriteTokens is the prompt tokens written into the provider's cache
+	// (Anthropic cache_creation_input_tokens only; 0 elsewhere).
+	CacheWriteTokens int `json:"cacheWriteTokens,omitempty"`
 }
 
 // UserMessage is input from the user. Content is restricted at construction to

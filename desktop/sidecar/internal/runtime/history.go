@@ -73,6 +73,11 @@ type historyMessage struct {
 type historyUsage struct {
 	InputTokens  int `json:"inputTokens"`
 	OutputTokens int `json:"outputTokens"`
+	// CacheReadTokens/CacheWriteTokens are persisted by host-core in the same
+	// shape the renderer uses, so restoring them lets a replayed message carry
+	// the same cache accounting as a live one.
+	CacheReadTokens  int `json:"cacheReadTokens"`
+	CacheWriteTokens int `json:"cacheWriteTokens"`
 }
 
 // historySnapshot is the model context rebuilt from host-core plus the
@@ -505,9 +510,14 @@ func historyToMessagesWithIDs(rows []historyMessage, model provider.Model) (agen
 				Timestamp:  timestamp,
 			}
 			if row.Usage != nil {
+				// Persisted rows hold the renderer's shape (uncached input plus the
+				// cache portions). Restore the provider's total prompt so
+				// agentcore.Usage keeps one meaning for live and replayed messages.
 				assistant.Usage = &agentcore.Usage{
-					InputTokens:  row.Usage.InputTokens,
-					OutputTokens: row.Usage.OutputTokens,
+					InputTokens:      row.Usage.InputTokens + row.Usage.CacheReadTokens + row.Usage.CacheWriteTokens,
+					OutputTokens:     row.Usage.OutputTokens,
+					CacheReadTokens:  row.Usage.CacheReadTokens,
+					CacheWriteTokens: row.Usage.CacheWriteTokens,
 				}
 			}
 			messages = append(messages, assistant)

@@ -484,11 +484,16 @@ type ToolExecuteResult struct {
 	Denied    bool            `json:"denied,omitempty"`
 }
 
-// MessageUsage is one provider usage record.
+// MessageUsage is one provider usage record. InputTokens is the uncached prompt
+// portion; the cache fields carry the cached portion so the renderer can compute
+// the hit rate and context occupancy without double counting. TotalTokens is the
+// absolute prompt + output total.
 type MessageUsage struct {
-	InputTokens  int `json:"inputTokens"`
-	OutputTokens int `json:"outputTokens"`
-	TotalTokens  int `json:"totalTokens"`
+	InputTokens      int `json:"inputTokens"`
+	OutputTokens     int `json:"outputTokens"`
+	CacheReadTokens  int `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens int `json:"cacheWriteTokens,omitempty"`
+	TotalTokens      int `json:"totalTokens"`
 }
 
 // UiMessage mirrors the transcript row the sidecar streams to the Tauri shell.
