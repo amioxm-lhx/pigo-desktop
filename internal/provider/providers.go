@@ -147,6 +147,11 @@ func encodeOpenAIRequest(req CompletionRequest) ([]byte, error) {
 	// cannot inject arbitrary fields into every request (plan §12 P1).
 	applyExtra(body, req.Config.Extra,
 		"response_format", "tool_choice", "temperature", "top_p", "seed")
+	// Prompt caching: the runtime passes the session id in Extra, so every turn
+	// of one session hashes the shared prefix onto the same backend cache node.
+	if key := promptCacheKeyFor(req); key != "" {
+		body["prompt_cache_key"] = key
+	}
 	return json.Marshal(body)
 }
 
@@ -367,7 +372,7 @@ func encodeAnthropicRequest(req CompletionRequest, models []Model) ([]byte, erro
 		"stream":   true,
 	}
 	if sp := req.Context.SystemPrompt; sp != "" {
-		body["system"] = sp
+		body["system"] = anthropicSystemBlock(sp)
 	}
 	maxTok := maxOutputTokensFor(req)
 	if maxTok <= 0 {
@@ -390,14 +395,93 @@ func encodeAnthropicRequest(req CompletionRequest, models []Model) ([]byte, erro
 		body["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
 	}
 	body["max_tokens"] = maxTok
-	if tools := encodeAnthropicTools(req.Context.Tools); len(tools) > 0 {
+	tools := encodeAnthropicTools(req.Context.Tools)
+	if len(tools) > 0 {
 		body["tools"] = tools
 	}
+	// Prompt caching: at most three breakpoints (system, last tool, last
+	// message), below the four the API allows, so no request can be rejected for
+	// count.
+	applyAnthropicCacheControl(msgs, tools)
 	// Anthropic's forced-tool path is `tool_choice`; a structured-output caller
 	// uses it when a model must emit exactly one schema-shaped object.
 	applyExtra(body, req.Config.Extra,
 		"tool_choice", "temperature", "top_p", "top_k", "stop_sequences")
 	return json.Marshal(body)
+}
+
+// promptCacheKeyFor returns the caller-supplied prompt_cache_key from the
+// request's Extra map, else "". The runtime sets it to the session id so every
+// turn of one session hashes to the same cache node; other callers leave it
+// unset and the key stays off the wire.
+func promptCacheKeyFor(req CompletionRequest) string {
+	if req.Config.Extra == nil {
+		return ""
+	}
+	if k, ok := req.Config.Extra["prompt_cache_key"].(string); ok {
+		return k
+	}
+	return ""
+}
+
+// anthropicSystemBlock shapes the system prompt as a one-block array carrying
+// cache_control, so Anthropic caches through the system block and into the tools
+// and messages that follow: the breakpoint is a prefix marker, so one on the
+// last cacheable block covers everything before it.
+func anthropicSystemBlock(sp string) any {
+	return []map[string]any{{
+		"type":          "text",
+		"text":          sp,
+		"cache_control": map[string]string{"type": "ephemeral"},
+	}}
+}
+
+// applyAnthropicCacheControl marks the last message's last content block and the
+// last tool. The message breakpoint extends the cached prefix across the
+// replayed history (the common case on turn N+1, when everything before the new
+// user message is unchanged); the tool breakpoint covers system plus tools on
+// its own. A trailing redacted_thinking block does not accept the marker, so it
+// is left alone.
+func applyAnthropicCacheControl(msgs []map[string]any, tools []map[string]any) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		blocks, ok := anthropicCacheableBlocks(msgs[i]["content"])
+		if !ok {
+			continue
+		}
+		last := blocks[len(blocks)-1]
+		if t, _ := last["type"].(string); t == "redacted_thinking" {
+			break
+		}
+		if _, has := last["cache_control"]; !has {
+			last["cache_control"] = map[string]string{"type": "ephemeral"}
+		}
+		msgs[i]["content"] = blocks
+		break
+	}
+	// Tools are a separate array in the prefix; a breakpoint on the last tool
+	// caches through it (and the system prompt before it).
+	if n := len(tools); n > 0 {
+		if _, has := tools[n-1]["cache_control"]; !has {
+			tools[n-1]["cache_control"] = map[string]string{"type": "ephemeral"}
+		}
+	}
+}
+
+// anthropicCacheableBlocks normalizes a message's content into the block-array
+// form. Plain-text content becomes a single text block so it can carry the
+// marker; empty content yields ok=false.
+func anthropicCacheableBlocks(content any) ([]map[string]any, bool) {
+	switch c := content.(type) {
+	case string:
+		if c == "" {
+			return nil, false
+		}
+		return []map[string]any{{"type": "text", "text": c}}, true
+	case []map[string]any:
+		return c, len(c) > 0
+	default:
+		return nil, false
+	}
 }
 
 // anthropicResponseHeadroom is the token margin reserved for the visible reply

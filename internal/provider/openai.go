@@ -48,9 +48,13 @@ type OpenAIDecoder struct {
 
 	responseID    string
 	responseModel string
-	inputTokens   int
-	outputTokens  int
-	stopReason    string // mapped pigo stop reason (empty until finish_reason)
+	inputTokens  int
+	outputTokens int
+	// cacheReadTokens is the cached subset of inputTokens
+	// (prompt_tokens_details.cached_tokens, or DeepSeek's
+	// prompt_cache_hit_tokens).
+	cacheReadTokens int
+	stopReason      string // mapped pigo stop reason (empty until finish_reason)
 	started       bool   // StreamStartEvent already emitted for this response
 	done          bool
 }
@@ -81,6 +85,13 @@ type openaiChunk struct {
 	Usage *struct {
 		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
+		// PromptTokensDetails carries the cached subset of prompt_tokens on
+		// OpenAI. DeepSeek reports the same figure as prompt_cache_hit_tokens and
+		// omits the details object, so both are read.
+		PromptTokensDetails struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+		PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
 	} `json:"usage"`
 	// Some gateways surface an error object inline on the stream.
 	Error *struct {
@@ -125,6 +136,10 @@ func (d *OpenAIDecoder) Decode(payload []byte) ([]StreamEvent, error) {
 	if chunk.Usage != nil {
 		d.inputTokens = chunk.Usage.PromptTokens
 		d.outputTokens = chunk.Usage.CompletionTokens
+		d.cacheReadTokens = chunk.Usage.PromptTokensDetails.CachedTokens
+		if d.cacheReadTokens == 0 {
+			d.cacheReadTokens = chunk.Usage.PromptCacheHitTokens
+		}
 	}
 
 	var events []StreamEvent
@@ -212,8 +227,12 @@ func (d *OpenAIDecoder) partial() agentcore.AssistantMessage {
 		ResponseID:    d.responseID,
 		ResponseModel: d.responseModel,
 	}
-	if d.inputTokens != 0 || d.outputTokens != 0 {
-		msg.Usage = &agentcore.Usage{InputTokens: d.inputTokens, OutputTokens: d.outputTokens}
+	if d.inputTokens != 0 || d.outputTokens != 0 || d.cacheReadTokens != 0 {
+		msg.Usage = &agentcore.Usage{
+			InputTokens:     d.inputTokens,
+			OutputTokens:    d.outputTokens,
+			CacheReadTokens: d.cacheReadTokens,
+		}
 	}
 	if d.thinking.Len() > 0 {
 		msg.Content = append(msg.Content, agentcore.NewThinkingContent(d.thinking.String()))

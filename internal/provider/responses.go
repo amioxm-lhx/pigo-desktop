@@ -256,10 +256,12 @@ func (d *responsesDriver) mapResponse(resp *responses.Response) agentcore.Assist
 	if sawToolCall {
 		msg.StopReason = agentcore.StopReasonToolUse
 	}
-	if resp.Usage.InputTokens != 0 || resp.Usage.OutputTokens != 0 {
+	cached := int(resp.Usage.InputTokensDetails.CachedTokens)
+	if resp.Usage.InputTokens != 0 || resp.Usage.OutputTokens != 0 || cached != 0 {
 		msg.Usage = &agentcore.Usage{
-			InputTokens:  int(resp.Usage.InputTokens),
-			OutputTokens: int(resp.Usage.OutputTokens),
+			InputTokens:     int(resp.Usage.InputTokens),
+			OutputTokens:    int(resp.Usage.OutputTokens),
+			CacheReadTokens: cached,
 		}
 	}
 	return msg
@@ -323,6 +325,11 @@ func buildResponsesParams(req CompletionRequest) responses.ResponseNewParams {
 	}
 	if maxTok := maxOutputTokensFor(req); maxTok > 0 {
 		params.MaxOutputTokens = openai.Int(int64(maxTok))
+	}
+	// Responses shares the Chat prompt_cache_key semantics: requests carrying the
+	// same key and the same prefix hit the same backend cache node.
+	if key := promptCacheKeyFor(req); key != "" {
+		params.PromptCacheKey = openai.String(key)
 	}
 
 	items := make(responses.ResponseInputParam, 0, len(req.Context.Messages))
