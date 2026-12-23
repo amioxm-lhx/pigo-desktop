@@ -62,6 +62,13 @@ type LoopConfig struct {
 
 	// Extra is forwarded to StreamConfig.Extra.
 	Extra map[string]any
+	// CacheKey, when set, is sent as prompt_cache_key so every turn of one
+	// session hashes the shared prompt prefix onto the same provider cache node.
+	// RunConfig fills it from SessionID. It is a separate field rather than a
+	// promoted SessionID because RunConfig already declares SessionID (for the
+	// agent_start event and checkpoints); an identically named LoopConfig field
+	// would be shadowed by it and silently stay empty.
+	CacheKey string
 	// Headers is forwarded to StreamConfig.Headers on every request, including
 	// compaction summaries (a vendor account may need integration headers).
 	Headers map[string]string
@@ -104,11 +111,21 @@ func streamAssistantResponse(ctx context.Context, agentCtx *agentcore.AgentConte
 			return newErrorAssistantMessage(cfg, err), nil
 		}
 	}
+	// 4b. Attach the session id as prompt_cache_key. A copy is used rather than
+	// mutating cfg.Extra, which callers share across runs and sessions.
+	extra := cfg.Extra
+	if cfg.CacheKey != "" && extra["prompt_cache_key"] == nil {
+		extra = make(map[string]any, len(cfg.Extra)+1)
+		for k, v := range cfg.Extra {
+			extra[k] = v
+		}
+		extra["prompt_cache_key"] = cfg.CacheKey
+	}
 	// 5. build the provider stream.
 	stream, err := cfg.Stream(ctx, cfg.Model, llm, provider.StreamConfig{
 		APIKey:        key,
 		ThinkingLevel: cfg.ThinkingLevel,
-		Extra:         cfg.Extra,
+		Extra:         extra,
 		Headers:       cfg.Headers,
 	})
 	if err != nil {

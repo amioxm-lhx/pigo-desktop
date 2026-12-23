@@ -220,7 +220,11 @@ func runLoop(ctx context.Context, agentCtx *agentcore.AgentContext, cfg RunConfi
 				return
 			}
 
-			assistant, err := streamAssistantResponse(ctx, agentCtx, cfg.LoopConfig, emitFrom)
+			loopCfg := cfg.LoopConfig
+			// The provider reads prompt_cache_key from Extra; the runtime owns the
+			// session id, so it is stamped on the per-turn copy here.
+			loopCfg.CacheKey = cfg.SessionID
+			assistant, err := streamAssistantResponse(ctx, agentCtx, loopCfg, emitFrom)
 			if err != nil {
 				// emit was cancelled mid-stream; end the run.
 				finish()
