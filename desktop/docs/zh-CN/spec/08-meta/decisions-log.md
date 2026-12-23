@@ -4152,3 +4152,21 @@ D193 和 D194。
   渲染失败。
 - 插件清单继续保留 `en` + `zh-CN` 的本地化字符串契约与英语回退。
 - 参见 ADR 0259、`04-ux/02-i18n-english-first.md`、E2E-091、E2E-067B。
+
+## 2026-12-23 —— 轮末本地小切作为可选能力发布（D423）
+
+- 决策 D423 新增 ADR 0260：pigo-desktop 在 `internal/livecompact` 与 sidecar 的
+  `PrepareNextTurn` 钩子上实现 `pi-live-compact` 的 `turn_end` 规则，不移植插件、
+  不改 agent extension 协议。只重写发给模型的消息列表，宿主 transcript 与 UI 仍
+  显示工具结果原文。
+- 能力**默认关闭**、**失败拒切**（备份失败拒该刀、state 保存失败拒整批）、
+  **前缀稳定**（最新卡片为地板、卡片确定性、切点单调右移）。状态落在
+  `scratch/<sid>/live-compact/state.json`，备份复用内容寻址 spill 路径。
+- D200 / ADR 0061 边界不变：自动压缩预算仍由模型窗口推导、不可由用户调节。
+  新增的 AI 设置卡片只控制独立的 Live Compact 能力，设置搜索只索引其自身键。
+  原 E2E-090/E2E-091 中「Context management 无设置卡片」的表述据此修订为
+  「自动压缩无设置卡片；Live Compact 是独立、默认关闭的卡片」。
+- 随附可选的 `LiveCompactRecall` 工具与只读 `pi-desktop/liveCompact/stats` RPC。
+  设置以 JSON 存储，无需数据库迁移。参见
+  `03-runtime/21-live-compact.md`、`04-ux/06-settings-ia.md` 与
+  `E2E-LIVECOMPACT-turn-end-card-and-recall`。

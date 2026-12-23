@@ -278,6 +278,7 @@ ADR 记录那些不应被静默改变的架构选择。中文入口与英文索�
 | 0251 | [pi-go Go agent sidecar](/adr/0251-pi-go-agent-sidecar) | 已接受待实现 |
 | 0256 | [以护栏重开内置命令注册表](/adr/0256-reopen-builtin-command-registry) | 已接受（部分取代 ADR 0106） |
 | 0259 | [仅保留英语与简体中文外壳语言](/adr/0259-english-and-simplified-chinese-shell-locales) | 已接受（取代 ADR 0182 / 0183 / 0185；修订 ADR 0160） |
+| 0260 | [轮末本地小切是独立、可选、默认关闭的能力](/adr/0260-live-compact-turn-end-local-reduction) | 已接受待实现（D423；保持 D200 / ADR 0061 边界） |
 | global-sidebar-pins | [在侧边栏全局显示置顶会话](/adr/global-sidebar-pins) | 已接受（修订 ADR 0016；issue #306） |
 | active-turn-steering | [用 Alt+Enter 向当前回合补充指令](/adr/active-turn-steering) | 已接受 |
 

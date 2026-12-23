@@ -50,6 +50,7 @@ import {
   SettingsCard,
   SettingsRow,
 } from "./primitives";
+import { LiveCompactSection } from "./LiveCompactSection";
 import {
   AgentInstructionsSection,
   ImportSection,
@@ -399,6 +400,8 @@ export function SettingsPage() {
                   saveSettings={saveSettings}
                 />
               </SettingsCard>
+
+              <LiveCompactSection settings={settings} saveSettings={saveSettings} />
             </div>
           )}
 

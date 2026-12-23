@@ -1126,6 +1126,17 @@ export const zhCN = {
     noResults: "没有匹配的设置项",
     enterToSend: "回车发送",
     enterToSendDesc: "关闭后按 ⌘/Ctrl+Enter 发送。",
+    liveCompactTitle: "轮末本地小切",
+    liveCompactEnabled: "轮末本地小切",
+    liveCompactEnabledDesc:
+      "轮末把较旧的长工具结果收成卡片以节省上下文，默认关闭；聊天里仍显示原文，切之前先落盘备份。",
+    liveCompactRecall: "召回工具",
+    liveCompactRecallDesc:
+      "增加按 toolCallId 取回已小切结果原文的工具，仅在开启轮末本地小切后可用。",
+    liveCompactStatsTitle: "小切统计",
+    liveCompactStats:
+      "已小切 {{cuts}} 次 · 省约 {{tokens}} tokens · 原文备份 {{bytes}}",
+    liveCompactStatsEmpty: "暂无小切记录",
     linkOpenTarget: "链接打开位置",
     linkOpenTargetDesc: "选择对话中超链接的默认打开方式。",
     linkOpenTargetWorkpanel: "工作区浏览器",

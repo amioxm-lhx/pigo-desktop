@@ -1443,6 +1443,9 @@ pub async fn route(
             Err(message) => err("INTERNAL", message),
         },
 
+        // ── Live Compact stats (ADR 0260) ─────────────────────────────────
+        "pi-desktop/liveCompact/stats" => ok(crate::live_compact::stats(&state.data_dir)),
+
         _ => not_implemented(channel),
     }
 }

@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/smallnest/pigo/desktop/sidecar/internal/jsonrpc"
 	"github.com/smallnest/pigo/desktop/sidecar/internal/protocol"
 	"github.com/smallnest/pigo/internal/agentcore"
 	"github.com/smallnest/pigo/internal/compaction"
+	"github.com/smallnest/pigo/internal/livecompact"
 	"github.com/smallnest/pigo/internal/provider"
 )
 
@@ -66,6 +66,11 @@ func (s *Session) onCompaction(ctx context.Context, event agentcore.CompactionEv
 	outcome.Mark, outcome.FirstKeptMessageID, outcome.Err = s.persistCompaction(persistCtx, before, event)
 	if outcome.Err != nil {
 		logf(s.logger, "session %s: compaction checkpoint not persisted: %v", s.sessionID, outcome.Err)
+	} else {
+		// Compaction replaces the context in place; drop cuts whose tool results
+		// fell inside the summarized prefix so no dangling toolCallId survives.
+		// A failed checkpoint keeps the cuts: the transcript still has them.
+		s.pruneLiveCompact(s.agentCtx.Messages)
 	}
 	s.mu.Lock()
 	s.compactionOutcomes = append(s.compactionOutcomes, outcome)
@@ -104,6 +109,16 @@ func (s *Session) persistCompaction(ctx context.Context, before agentcore.Messag
 		return nil, "", fmt.Errorf("read session for compaction: %w", err)
 	}
 	hostMessages, hostIDs := compactionContextWithIDs(detail, s.model)
+	// `before` is the live model-facing list and may contain Live Compact cards,
+	// while hostMessages is rebuilt from the transcript and carries originals.
+	// Replay the edit table onto hostMessages (hash-checked) so both sides use
+	// the same projection before the boundary comparison.
+	if lc := s.liveCompact; lc != nil {
+		lc.mu.Lock()
+		state := cloneState(lc.state)
+		lc.mu.Unlock()
+		hostMessages = livecompact.Replay(hostMessages, state)
+	}
 	through, firstKept, ok := compactionBoundary(hostMessages, hostIDs, before, event.SummarizedCount)
 	if !ok {
 		return nil, "", errors.New("compaction boundary does not map to the host transcript")
@@ -265,6 +280,9 @@ func (s *Session) compactOverflow(ctx context.Context, llm *provider.LlmContext)
 	rebuilt := res.RebuildContext(before, time.Now().UnixMilli())
 	s.agentCtx.Messages = rebuilt
 	llm.Messages = rebuilt
+	if persistErr == nil {
+		s.pruneLiveCompact(rebuilt)
+	}
 	after := compaction.EstimateContextTokens(rebuilt).Tokens
 
 	event := protocol.CompactionEndEvent{
@@ -374,6 +392,7 @@ func (s *Session) Compact(ctx context.Context) error {
 		TokensBefore: tokensBefore,
 		Timestamp:    now,
 	}}
+	s.pruneLiveCompact(s.agentCtx.Messages)
 	after := compaction.EstimateContextTokens(s.agentCtx.Messages).Tokens
 	s.emitEvent(s.CurrentTurnID(), protocol.CompactionEndEvent{
 		Type:               protocol.TypeCompactionEnd,
@@ -400,8 +419,8 @@ func (s *Session) emitCompactionFailure(reason string, tokensBefore int, message
 	})
 }
 
-// estimateSummaryTokens is the four-characters-per-token heuristic the shared
-// context inspector uses.
+// estimateSummaryTokens uses the same weighted-rune estimator as every other
+// context-accounting site (compaction.EstimateTextTokens).
 func estimateSummaryTokens(summary string) int {
-	return (utf8.RuneCountInString(summary) + 3) / 4
+	return compaction.EstimateTextTokens(summary)
 }

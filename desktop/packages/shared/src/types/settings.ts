@@ -55,6 +55,11 @@ export type AppSettings = {
    * session disabled long ago is not stuck without a switch to re-enable it.
    */
   contextCompaction?: ContextCompactionSettings;
+  /**
+   * Optional turn_end local reduction (Live Compact). Absent means disabled;
+   * this is independent of the deprecated auto-compaction budget knobs.
+   */
+  liveCompact?: LiveCompactSettings;
   /** User overrides for the shared application shortcut map. */
   keybindings?: KeybindingOverrides;
   /** Unlocks the devtools console (settings button, F12, macOS View menu). */
@@ -87,6 +92,16 @@ export type AppSettings = {
    */
   contextUsageDisplay?: ContextUsageDisplay;
   onboardingDismissed: boolean;
+};
+
+/** Settings for the optional, default-off Live Compact capability. */
+export type LiveCompactSettings = {
+  enabled?: boolean;
+  startTokens?: number;
+  keepRounds?: number;
+  chunkMinTokens?: number;
+  requireBackup?: boolean;
+  recallTool?: boolean;
 };
 
 export type LinkOpenTarget = "workpanel" | "external";

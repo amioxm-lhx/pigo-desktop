@@ -79,3 +79,5 @@ desktop/Cargo.lock.pre-repowiki.bak
 # AOCI agent host integration (machine-bound; do not commit)
 .pi/mcp.json
 .pi/mcp.json.backup.*
+
+open-source-code/

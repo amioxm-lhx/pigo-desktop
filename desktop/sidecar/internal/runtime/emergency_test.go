@@ -22,15 +22,15 @@ func emergencyToolPair(id, text string) (agentcore.AssistantMessage, agentcore.T
 		Arguments: json.RawMessage(`{"cmd":"ls"}`),
 	}
 	return agentcore.AssistantMessage{
-		RoleField:  agentcore.RoleAssistant,
-		StopReason: agentcore.StopReasonToolUse,
-		Content:    agentcore.ContentList{call},
-	}, agentcore.ToolResultMessage{
-		RoleField:  agentcore.RoleToolResult,
-		ToolCallID: id,
-		ToolName:   "Bash",
-		Content:    agentcore.ContentList{agentcore.NewTextContent(text)},
-	}
+			RoleField:  agentcore.RoleAssistant,
+			StopReason: agentcore.StopReasonToolUse,
+			Content:    agentcore.ContentList{call},
+		}, agentcore.ToolResultMessage{
+			RoleField:  agentcore.RoleToolResult,
+			ToolCallID: id,
+			ToolName:   "Bash",
+			Content:    agentcore.ContentList{agentcore.NewTextContent(text)},
+		}
 }
 
 func TestEmergencyTrimShortensOldToolResultsAndKeepsTail(t *testing.T) {

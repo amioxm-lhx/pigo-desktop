@@ -5135,3 +5135,28 @@ Validation contract: E2E-SIDEBAR-global-pinned-conversations.
 - Plugin manifests keep the `en` + `zh-CN` localized-string contract with
   English fallback.
 - See ADR 0259, `04-ux/02-i18n-english-first.md`, E2E-091, and E2E-067B.
+
+## 2026-12-23 — Live Compact ships as an opt-in turn-end reduction (D423)
+
+- Decision D423 adds ADR 0260: pigo-desktop implements the `pi-live-compact`
+  `turn_end` rule set in `internal/livecompact` plus a sidecar
+  `PrepareNextTurn` hook, without porting the plugin or changing the agent
+  extension protocol. Only the model-facing message list is rewritten; the
+  host transcript and UI keep the original tool output.
+- The capability is **default off**, **fail-closed** (a failed backup rejects
+  the cut, a failed state save rejects the batch) and **prefix-stable** (the
+  latest card is the floor, cards are deterministic, the cut point only moves
+  right). State lives at `scratch/<sid>/live-compact/state.json`; backups reuse
+  the content-addressed spill path.
+- D200 / ADR 0061 stays intact: auto-compaction budgets remain derived from
+  the model window and are not user-tunable. The new AI Settings card controls
+  only the independent Live Compact capability, and Settings search indexes
+  only its own keys. This amends the wording of E2E-090/E2E-091 scenarios that
+  asserted "Context management has no settings card"; the assertion now reads
+  "auto-compaction has no settings card; Live Compact is a separate,
+  default-off card".
+- Optional `LiveCompactRecall` tool and read-only
+  `pi-desktop/liveCompact/stats` RPC ship with it. No database migration is
+  needed; settings are stored as JSON. See
+  `03-runtime/21-live-compact.md`, `04-ux/06-settings-ia.md`, and
+  `E2E-LIVECOMPACT-turn-end-card-and-recall`.

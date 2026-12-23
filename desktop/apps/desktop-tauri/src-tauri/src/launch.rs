@@ -662,6 +662,9 @@ pub async fn resolve_launch(
         "subagentProviders": {},
         "subagentModelKeys": [],
     });
+    // Live Compact travels with every prompt so switching the switch takes
+    // effect on the next turn without rebuilding the runtime (ADR 0260).
+    sidecar_params["liveCompact"] = settings.get("liveCompact").cloned().unwrap_or(Value::Null);
 
     // Subagent catalog: builtins plus the user's enabled global documents.
     // Definitions travel with every prompt so an edited document reaches the

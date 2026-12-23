@@ -25,3 +25,4 @@
 | [18-line-anchored-edit-contract.md](/zh-CN/spec/03-runtime/18-line-anchored-edit-contract) | 按行锚定的 Edit 合约 |
 | [19-remote-agent-control-protocol.md](/zh-CN/spec/03-runtime/19-remote-agent-control-protocol) | 远程 Agent 控制协议 |
 | [20-staff-employees.md](/zh-CN/spec/03-runtime/20-staff-employees) | 员工、凭据与共享记忆 |
+| [21-live-compact.md](/zh-CN/spec/03-runtime/21-live-compact) | 轮末收起较旧工具结果的本地小切 |

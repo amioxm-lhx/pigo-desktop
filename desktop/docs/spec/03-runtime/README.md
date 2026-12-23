@@ -22,3 +22,4 @@
 | [18-line-anchored-edit-contract.md](18-line-anchored-edit-contract.md) | Line-anchored Edit contract |
 | [19-remote-agent-control-protocol.md](19-remote-agent-control-protocol.md) | Remote Agent Control Protocol |
 | [20-staff-employees.md](20-staff-employees.md) | Staff employees, credentials, shared memory |
+| [21-live-compact.md](21-live-compact.md) | Turn-end local reduction of older tool results |
