@@ -1599,6 +1599,9 @@ func (s *Session) subagentRunConfig(
 			logf(s.logger, "subagent %s tool %q has an unusable schema, dropping it: %v", definition.Name, tool.Name(), err)
 		}
 	}
+	// Sub-agent turns replay the same system prompt and tools, so they share the
+	// parent session's cache key (runLoop keeps a caller-set CacheKey as-is).
+	loop.CacheKey = s.sessionID
 	cfg := pigoruntime.RunConfig{
 		LoopConfig: loop,
 		Batch: agenttool.BatchConfig{

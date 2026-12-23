@@ -158,6 +158,9 @@ func completeOneShotMessages(
 		APIKey:        key,
 		ThinkingLevel: normalizeThinkingLevel(params.ThinkingLevel),
 		Headers:       params.Provider.Headers,
+		// Keep repeated one-shot calls (title, summary) on the session's cache
+		// node instead of scattering them across cache entries.
+		Extra: map[string]any{"prompt_cache_key": params.SessionID},
 	})
 	if err != nil {
 		classified := classifyAgentError(err)

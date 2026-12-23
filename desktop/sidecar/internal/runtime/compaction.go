@@ -252,7 +252,9 @@ func (s *Session) compactOverflow(ctx context.Context, llm *provider.LlmContext)
 		-1,
 		nil,
 		"",
-		provider.StreamConfig{APIKey: apiKey, ThinkingLevel: thinking},
+		// Same session id as the live turns, so the summary request reuses the
+		// conversation's cached prompt prefix.
+		provider.StreamConfig{APIKey: apiKey, ThinkingLevel: thinking, Extra: map[string]any{"prompt_cache_key": s.sessionID}},
 	)
 	if err != nil || res == nil {
 		message := "no context is available to compact"
@@ -361,7 +363,9 @@ func (s *Session) Compact(ctx context.Context) error {
 		before,
 		reserve,
 		"",
-		provider.StreamConfig{APIKey: apiKey, ThinkingLevel: thinking},
+		// Same session id as the live turns, so the summary request reuses the
+		// conversation's cached prompt prefix.
+		provider.StreamConfig{APIKey: apiKey, ThinkingLevel: thinking, Extra: map[string]any{"prompt_cache_key": s.sessionID}},
 	)
 	if err != nil || strings.TrimSpace(summary) == "" {
 		message := "context compaction produced no summary"
