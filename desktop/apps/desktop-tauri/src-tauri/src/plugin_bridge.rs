@@ -1664,13 +1664,20 @@ fn clipboard_write_text(text: &str) -> BridgeResult<()> {
 
 #[cfg(target_os = "windows")]
 fn clipboard_read_text() -> BridgeResult<String> {
-    let output = std::process::Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-Clipboard -Raw",
-        ])
+    let mut command = std::process::Command::new("powershell");
+    command.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-Clipboard -Raw",
+    ]);
+    // A GUI app has no console to inherit; without this every clipboard read
+    // opens a console window on Windows.
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let output = command
         .output()
         .map_err(|error| BridgeError::new("CLIPBOARD_UNAVAILABLE", error.to_string()))?;
     if !output.status.success() {
@@ -1685,14 +1692,22 @@ fn clipboard_read_text() -> BridgeResult<String> {
 #[cfg(target_os = "windows")]
 fn clipboard_write_text(text: &str) -> BridgeResult<()> {
     use std::io::Write as _;
-    let mut child = std::process::Command::new("powershell")
+    let mut command = std::process::Command::new("powershell");
+    command
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-Command",
             "$input | Set-Clipboard",
         ])
-        .stdin(std::process::Stdio::piped())
+        .stdin(std::process::Stdio::piped());
+    // A GUI app has no console to inherit; without this every clipboard write
+    // opens a console window on Windows.
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = command
         .spawn()
         .map_err(|error| BridgeError::new("CLIPBOARD_UNAVAILABLE", error.to_string()))?;
     if let Some(mut stdin) = child.stdin.take() {

@@ -115,19 +115,23 @@ pub async fn clone(url: &str, parent: &Path) -> Result<PathBuf, CloneFailure> {
         )));
     }
 
-    let output = tokio::time::timeout(
-        TIMEOUT,
-        tokio::process::Command::new("git")
-            .arg("clone")
-            .arg("--")
-            .arg(url)
-            .arg(&dest)
-            // An auth prompt would hang a window-less process.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await;
+    let mut command = tokio::process::Command::new("git");
+    command
+        .arg("clone")
+        .arg("--")
+        .arg(url)
+        .arg(&dest)
+        // An auth prompt would hang a window-less process.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .kill_on_drop(true);
+    // A GUI app has no console to inherit; without this the clone allocates a
+    // visible console window on Windows.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let output = tokio::time::timeout(TIMEOUT, command.output()).await;
 
     let output = match output {
         Err(_) => {

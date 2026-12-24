@@ -645,6 +645,13 @@ fn npm_command(dir: &Path) -> tokio::process::Command {
     for key in PROXY_VARS {
         command.env_remove(key);
     }
+    // A GUI app has no console to inherit; without this npm spells its
+    // transient progress output into a console window on Windows.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
     command
 }
 

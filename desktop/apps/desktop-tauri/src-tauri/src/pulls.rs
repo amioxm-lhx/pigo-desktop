@@ -14,17 +14,21 @@ pub async fn list(root: Option<PathBuf>) -> Value {
     let Some(root) = root else {
         return json!({ "pulls": [], "error": "NO_WORKSPACE" });
     };
-    let output = tokio::time::timeout(
-        TIMEOUT,
-        tokio::process::Command::new("gh")
-            .args(["pr", "list", "--limit", "30", "--json", FIELDS])
-            .current_dir(&root)
-            // A prompt would hang a process the owner cannot answer.
-            .env("GH_PROMPT_DISABLED", "1")
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await;
+    let mut command = tokio::process::Command::new("gh");
+    command
+        .args(["pr", "list", "--limit", "30", "--json", FIELDS])
+        .current_dir(&root)
+        // A prompt would hang a process the owner cannot answer.
+        .env("GH_PROMPT_DISABLED", "1")
+        .kill_on_drop(true);
+    // A GUI app has no console to inherit; without this the CLI allocates a
+    // visible console window on Windows.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let output = tokio::time::timeout(TIMEOUT, command.output()).await;
 
     let output = match output {
         Err(_) => return json!({ "pulls": [], "error": "gh pr list timed out" }),
