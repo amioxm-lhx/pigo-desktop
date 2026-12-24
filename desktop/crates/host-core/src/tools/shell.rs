@@ -487,10 +487,19 @@ fn probe_user_login_path() -> Option<String> {
     let _probe = std::thread::Builder::new()
         .name("pi-host-login-path".into())
         .spawn(move || {
-            let output = std::process::Command::new(&shell)
+            let mut command = std::process::Command::new(&shell);
+            command
                 .args(["-lic", "printf %s \"$PATH\""])
-                .stderr(Stdio::null())
-                .output();
+                .stderr(Stdio::null());
+            // Defensive: this probe runs inside the hidden tool runner, so its
+            // child inherits a hidden console, but an explicit flag keeps it
+            // true if the parent ever gains one.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt as _;
+                command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            }
+            let output = command.output();
             let _ = tx.send(output);
         })
         .ok()?;

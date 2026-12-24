@@ -563,7 +563,16 @@ pub(crate) fn download_url_guarded(url: &str, package_guard: Option<&str>) -> Re
     }
     args.push(url.to_string());
 
-    let outcome = std::process::Command::new("curl").args(&args).output();
+    let mut command = std::process::Command::new("curl");
+    command.args(&args);
+    // Defensive: the install runs inside host-core, whose own console is
+    // hidden, but an explicit flag keeps a curl window impossible.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let outcome = command.output();
     if let Ok(output) = outcome {
         if output.status.success() {
             let body = match scratch.as_ref() {

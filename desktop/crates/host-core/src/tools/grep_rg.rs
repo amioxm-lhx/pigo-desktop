@@ -107,16 +107,23 @@ fn grep_with_rg(rg: &Path, req: SystemGrep<'_>) -> Option<Value> {
     args.push("--".into());
     args.push(req.search_dir.to_string_lossy().into_owned());
 
-    let mut child = Command::new(rg)
+    let mut command = Command::new(rg);
+    command
         .args(&args)
         // `--ignore-file` patterns are matched relative to the working
         // directory, so anchor it at the ignore root.
         .current_dir(req.ignore_root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    // The tool runner already owns a hidden console, so this is defensive: a
+    // spawn must never allocate a window even if its parent gains one.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = command.spawn().ok()?;
     let stdout = child.stdout.take()?;
     let mut reader = BufReader::with_capacity(64 * 1024, stdout);
     let mut raw = String::new();
