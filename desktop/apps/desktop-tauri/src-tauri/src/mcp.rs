@@ -471,6 +471,16 @@ impl Connection {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true);
+        // A GUI app has no console to inherit, so CreateProcess allocates a
+        // visible console for every console-subsystem child unless it is told
+        // otherwise: each stdio MCP server (aoci, pigo, or a .cmd shim routed
+        // through cmd /c) would open its own window. macOS has no console
+        // mechanism, which is why only Windows shows the boxes.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            process.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
         // An unread stderr pipe can fill and stall the server, so the stream
         // never stays piped. AOCI is the exception: its supervision is pigo's
         // job and a silent in-process failure would be undiagnosable, so its
