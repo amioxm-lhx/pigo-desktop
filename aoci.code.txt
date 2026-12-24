@@ -2,10 +2,10 @@
 
 ===/<repository>/===
 .gitattributes[FC7T]: F:强制全仓库文本以 LF 检出，保证 AOCI 基线字节在各平台一致 | R:- | A:- | S:Windows 默认 autocrlf 会改写行尾并让 AOCI 把整棵树判为 stale，故不可删除或改写成 CRLF
-.gitignore[FC7T]: F:声明不纳入版本管理的二进制、含明文密钥的本地配置、构建产物与机器绑定文件 | R:code:.gitattributes | A:- | S:config.toml 可含明文 API key 必须保持忽略；.pi/mcp.json 与 .agents/ 是机器绑定的 AOCI 接入文件，禁止提交
+.gitignore[FC7T]: F:声明不纳入版本管理的二进制与含明文密钥的本地配置与构建产物与机器绑定文件与书稿 PDF 产物 | R:code:.gitattributes | A:- | S:config.toml 可含明文 API key 必须保持忽略；.pi/mcp.json 与 .agents/ 是机器绑定的 AOCI 接入文件禁止提交；书稿源文件进 PDF 产物出，book-pigo-desktop 下的 pdf 与 LaTeX 中间件被忽略
 .goreleaser.yaml[OV7T]: F:定义 pigo 五平台二进制的构建、归档命名、checksums 与 GitHub Release 发布 | R:code:.github/workflows/release.yml,code:cmd/pigo/main.go | A:- | S:版本信息靠 ldflags 注入 main 包的 main.version/commit/date 变量，重命名这些变量会让构建出的二进制版本信息为空
 AGENTS.md[SC7S]: F:向接入本仓库的 Agent 声明 AOCI 认知层的运行合同、索引读取方式与收尾维护规则 | R:- | A:- | S:该区块由 AOCI 在 aoci:begin/end 标记之间维护，手工改写会被覆盖；具体流程以 aoci_rules 与当前 Guide 为准
-CHANGELOG.md[SV8L]: F:按 Keep a Changelog 1.1.0 与 SemVer 记录 pigo 从 0.1.0 到 0.5.6 以及 Unreleased 的每次变更 | R:code:README.md | A:- | S:Unreleased 段已收纳尚未发版的桌面端、IM 与微信通道能力，发版时整段应落到带日期的版本标题下；桌面端界面语言已收缩为中英双语
+CHANGELOG.md[SV8L]: F:按 Keep a Changelog 1.1.0 与 SemVer 记录 pigo 从 0.1.0 到 0.5.6 以及 Unreleased 的每次变更 | R:code:README.md | A:- | S:Unreleased 段已收纳 Live Compact 与加权 rune 的 token 估算与项目删除与飞书通道与桌面 IM 载体等未发版能力，发版时整段应落到带日期的版本标题下
 LICENSE[FZ3T]: F:声明本项目以 MIT 许可发布，保留版权与许可声明即可自由使用、修改与再分发 | R:- | A:- | S:-
 PROJECT_ANALYSIS.md[SA6M]: F:给出 v0.5.4 时点 pigo 的分层架构全景与书稿、CHANGELOG 各自的文档漂移审计结论 | R:code:README.md,code:book/README.md,code:CHANGELOG.md | A:- | S:全文是 2026-08-19 的快照，其中 CHANGELOG 缺 6 个版本的结论已过期（现已补到 0.5.6），引用前须按当前代码复核
 README.md[SZ8L]: F:对外说明 pigo 的特性、架构总览、命令与参数、Provider、内置工具、运行模式、SDK 嵌入与安全边界 | R:code:CHANGELOG.md,code:agent/doc.go,code:book/README.md | A:- | S:特性一览标注覆盖 CLI 内核 v0.5.6 并混入尚未发版的桌面端与服务端能力，核对现状须区分；桌面端界面语言只随 en 与 zh-CN；架构图直接引用 book/images 下的 svg
@@ -28,37 +28,6 @@ doc.go[LA6T]: F:以包文档说明 agent 包的定位、快速上手、模型与
 events.go[LA7M]: F:定义 StreamEvents 的公开事件类型，并把内部 AgentEvent 映射成公开增量与工具生命周期事件的 eventMapper | R:code:agent/agent.go,code:agent/tools.go | A:agent.Session.StreamEvents | S:MessageDeltaEvent 是尽力追加，provider 替换已流出文本时会整段重发，拼接 delta 可能重复；完整文本以 MessageEndEvent.Text 为准
 options.go[LA7S]: F:以 With 构造器装配 SessionConfig 的模型、端点、协议、凭证、系统提示、thinking 与工具策略 | R:code:agent/agent.go,code:agent/tools.go | A:agent.New | S:config 未导出，Option 只能由 With 构造器产出以保证公开面不含内部类型；禁用名单优先于白名单，WithoutTools 会覆盖两者
 tools.go[LA7M]: F:定义 SDK 自定义工具的 Tool 与 ToolResult 契约并适配成内部工具，在 New 期校验名称、Schema 与执行模式 | R:code:agent/agent.go,code:agent/events.go | A:agent.WithCustomTools | S:自定义工具在校验后追加，可与 WithoutTools 组合成纯自定义会话；名称限 ASCII 字母数字下划线与连字符，且不得与任何存活内置工具重名，否则 New 报错
-
-===/<repository>/book/===
-README.md[SZ6S]: F:说明书稿目录结构、PDF 构建管线与依赖、写作约定以及引言加十章正文与后记的分章大纲 | R:code:book/build_pdf.sh,code:book/afterword.md | A:- | S:书稿源文件进、PDF 产物出不入版本库；本机 ~/miktex 的 xelatex 引擎级损坏，脚本按候选逐个 smoke-test，故本机默认产不出 PDF
-afterword.md[SZ5S]: F:收拢重造 pigo 的设计取舍（单体二进制、类型契约、安全闸门）并指出三处只能留作旋钮的边界 | R:code:book/appendix.md,code:book/chapter3.md | A:- | S:-
-appendix.md[SZ8T]: F:以索引方式速览 v0.4 到 v0.5 新增的 TUI、Hooks、持久记忆与 /dream、Responses 协议、SDK、远程控制及 /btw 与 /goal | R:code:agent/doc.go,code:book/build_pdf.sh | A:- | S:远程控制一节写的 internal/agent/agent.go 与 options.go 实际在顶层 agent 目录，grep 会扑空；/goal 的 goalMaxAutomaticTurns=25 与 goalMaxNoProgress=3 与实现绑定
-build_pdf.sh[OV7M]: F:把 book 下的 Markdown 经 pandoc 与三个 Lua 过滤器构建成 ElegantBook 单份 PDF，含引擎探测与 SVG 预转 | R:code:book/README.md,code:book/appendix.md | A:bash book/build_pdf.sh | S:输入按 CANDIDATES 固定顺序收集且缺文件自动跳过，改章节顺序只能改这里；tectonic 依赖外部 biber，无 tectonic 时逐个 smoke-test 候选 xelatex 以跳过损坏引擎
-chapter1.md[SZ6L]: F:拆解从 main 到 dispatch 的 CLI 装配：参数如何收敛成一次运行，装配结果又怎样交给 Agent 循环 | R:code:cmd/pigo/main.go,code:book/chapter3.md | A:- | S:章内锚点已从 cmd/pigo 下各文件迁到 internal/cli；交互式 TUI 与 REPL、无头模式共用同一套装配，只是入口不同
-chapter10.md[SZ6L]: F:拆三层扩展点：Skills 与斜杠命令的声明式挂载、Plugin 的 JSON-RPC 跨进程注册、包管理器的分发与版本化 | R:code:book/appendix.md | A:- | S:Plugin 复用第 9 章那套 internal/jsonrpc 传输以保证崩溃隔离；三层回答三个不同问题，由轻到重是声明式提示词、可执行进程、npm 分发
-chapter2.md[SZ7L]: F:剖析 internal/agentcore 的共享类型契约：消息与内容、14 种 AgentEvent、EventStream、工具抽象与循环钩子 | R:code:book/chapter3.md,code:book/chapter5.md | A:- | S:agentcore 被所有子包依赖而自己不依赖它们；书中计 14 种事件（含 CompactionStart、SubAgentProgress、Telemetry），与当前实现一致
-chapter3.md[SZ7L]: F:拆两层 Agent 循环：单次流式回复、内层回复执行工具再回填、外层后续消息以及停止原因的收拢 | R:code:book/chapter1.md,code:book/chapter4.md,code:book/chapter6.md | A:- | S:两层循环骨架是全书最稳定的部分（StartRun、GetFollowUpMessages、BeforeToolCall、finish）；六处钩子与 length/error/aborted 三种非正常停止都汇于 finish 唯一出口
-chapter4.md[SZ7L]: F:剖析 Provider 层：StreamFn 双失败模型、OpenAI 与 Anthropic 两套有状态解码器、共享 SSE 驱动与注册表鉴权 | R:code:book/chapter3.md | A:- | S:统一接口不抹平差异而是把差异关进小角落：流内错误与构建期错误是两套失败路径；该层当时覆盖 38 个内置 Provider，新增 Provider 后这份清单会过时
-chapter5.md[SZ7L]: F:打开工具执行黑盒：注册与参数校验、单调用三步执行、批量的串并发选择以及 15 个内置工具的实现要点 | R:code:book/chapter2.md,code:book/chapter8.md | A:- | S:真正的难点不在让工具能跑，而在让一个工具崩了也不拖垮整轮对话；bash 另有 bash_output 与 kill_bash 后台任务控制，TodoTool 已不是唯一有状态的工具
-chapter6.md[SZ7L]: F:拆上下文压缩：token 估算、切点选择、摘要生成、组装，并在循环 afterTurn 处按需自动触发 | R:code:book/chapter3.md,code:book/chapter7.md | A:- | S:对齐 pi 的 harness/compaction，但把 pi 基于 entry id 的做法改成扁平消息列表上的索引操作；token 用字符启发式估算而不依赖分词器
-chapter7.md[SZ7L]: F:拆会话持久化：JSONL 消息树模型、并发安全的存取与分叉原语，以及可脱离 pigo 独立打开的 HTML 回放 | R:code:book/chapter6.md | A:- | S:一个会话就是一个 JSONL 文件，首行元数据头让列会话不必读消息体；该文件须同时满足增量追加、跨进程并发读见完整内容、表达分叉与兼容旧版本写下的文件
-chapter8.md[SZ7L]: F:拆项目信任闸门：把目录级的副作用放行决策持久化，并在 BeforeToolCall 处拦截非只读工具调用 | R:code:book/chapter5.md | A:- | S:闸门挂在 tool_executor 的 BeforeToolCall（Schema 校验之后、Execute 之前）；只读调用放行，bash 与 write 与 edit 等副作用调用需逐次确认
-chapter9.md[SZ7L]: F:拆子 Agent 编排：一个子 Agent 就是一次独立循环，父进程 spawn 自身 --subagent-rpc，经 stdio JSON-RPC 只回传结论 | R:code:book/chapter5.md,code:book/chapter10.md | A:- | S:子 Agent 走进程隔离，崩了不波及父进程；父子只通过 stdio 上的 JSON-RPC 交换结构化消息，子 Agent 从父循环视角看就是一个普通工具
-cover.tex[SZ3T]: F:定义《用 Go 从零构建 Pi Agent》的封面标题页版式，无外部图片（cyan 主题纯排版） | R:code:book/preamble.tex | A:- | S:封面标注的版本 v0.2.1 是书稿版本，与 pigo 发布版本无关
-crossref.lua[SZ5S]: F:pandoc 过滤器：为一级标题与图 N-M 生成 LaTeX 锚点，并把正文里的图 N-M 与第 N 章转成可点击的 crossreflink | R:code:book/preamble.tex,code:book/build_pdf.sh | A:- | S:文档类自己会打印自动图号，故手写的图 N-M 只用于建锚点与链接、显示时被剔除；它不管理 LaTeX 计数器
-experiment_box.lua[SZ5T]: F:pandoc 过滤器：把「实验 N-M」标题或 class=experiment 的围栏 Div 包进 experimentbox 边框盒子 | R:code:book/preamble.tex,code:book/build_pdf.sh | A:- | S:只发 RawBlock 开关，样式全部定义在 preamble.tex；实验标题会被标为 unnumbered 以免进入自动编号
-introduction.md[SZ6T]: F:引言：提出 Agent 等于 LLM 加上下文加工具的公式，说明为何选 pigo 做解剖样本与全书读法 | R:code:book/reading-guide.md,code:book/outline.md | A:- | S:引言与主线导读均标 unnumbered，正文标题不手写编号，章号由图文档类与 pandoc number-sections 生成
-outline.md[SZ5S]: F:全书大纲：内容速览表与各章详解，逐章列出要点与对应源码包 | R:code:book/README.md,code:book/introduction.md | A:- | S:对应源码包一列已随 cmd/pigo 重构进 internal/cli 同步；新增或调整章节时本文件、book/README.md 大纲表与 build_pdf.sh 的 CANDIDATES 三处要一起改
-preamble.tex[SZ4T]: F:ElegantBook cyan 主题定制：中文字体回退、Unicode 字形回退、代码框、crossreflink 与 experimentbox 环境 | R:code:book/build_pdf.sh,code:book/crossref.lua,code:book/experiment_box.lua | A:- | S:字体链按 Songti SC、macOS 字体文件路径、Noto CJK 逐级 IfFontExistsTF 降级；tectonic 无法靠 fontconfig 解析 CJK 名，必须走 Path 与 Extension 形式
-reading-guide.md[SZ6S]: F:主线导读：追一条真实命令的 12 个交接点，标出每站由哪个包处理、把接力棒交给谁 | R:code:book/introduction.md,code:book/chapter1.md | A:- | S:本篇标 unnumbered、横贯全书但不参与章节编号；各章开头的「主线坐标」注记引用这里的站点编号，站点调整需连带更新各章
-reference.bib[SZ2T]: F:空参考文献库（仅注释），只为满足 ElegantBook 硬编码的 addbibresource，让 biber 正常产出空 bbl | R:code:book/preamble.tex | A:- | S:不能删：缺此文件 biber 直接报错中断整条构建管线
-svg2pdf.lua[SZ6T]: F:pandoc 过滤器：LaTeX 输出时把 .svg 图引用改写成 rsvg 预生成的同名 .pdf，图缺失时降级为占位框 | R:code:book/build_pdf.sh | A:- | S:只在 latex/beamer 输出且同名 .pdf 确实存在时才改写，其他格式保留 svg；图缺失时渲染占位框，不让 includesvg 硬失败
-
-===/<repository>/book/diagrams/===
-ch3.workflow.json[SZ3T]: F:第 3 章两层循环泳道工作流图的数据源：四个泳道、主路径与汇于 finish 的分支 | R:code:book/chapter3.md | A:- | S:-
-ch4.architecture.json[SZ3T]: F:第 4 章统一 Provider 架构图数据源：接口、两种驱动、共享传输层与双失败模型 | R:code:book/chapter4.md | A:- | S:-
-ch5.workflow.json[SZ3T]: F:第 5 章工具注册与批量执行工作流图数据源：注册即编译、串并取舍、五道闸门与 panic 兜底 | R:code:book/chapter5.md | A:- | S:-
-ch9.sequence.json[SZ3T]: F:第 9 章子 Agent 委派时序图数据源：spawn 建连、一轮 subagent/run 与回结果三个阶段 | R:code:book/chapter9.md | A:- | S:-
 
 ===/<repository>/cmd/pigo-mcp-bridge/===
 config.go[IC7S]: F:解析 bridge 自己的 mcp.toml（$PIGO_MCP_CONFIG 覆盖），并按 allowlist 构造 MCP 子进程环境 | R:code:cmd/pigo-mcp-bridge/main.go,code:cmd/pigo-mcp-bridge/mcpclient.go | A:ConfigPath,loadConfig,buildEnv | S:envAllowlist 是强制的：jsonrpc 的 Env 为 nil 会让子进程继承全部父环境、把 API key 泄给第三方 MCP 服务器；配置里声明的 env 覆盖在 allowlist 之上
@@ -87,8 +56,8 @@ Cargo.toml[FV7T]: F:桌面端的 Cargo workspace 清单：成员、共享版本�
 INTEGRATION-PLAN.md[SA5L]: F:记录 2026-11-02 时点 Pi Desktop 与 pigo sidecar 的对接计划：源码落地方式、Tauri 三层架构、sidecar 核心方法缺口与工作量估算 | R:code:desktop/PORTING-PI-GO.md,code:desktop/apps/desktop-tauri/README.md,code:desktop/LICENSE | A:- | S:文中仍把旧版描述当依据会出错：packages/agent-runtime 已不再包含 Node runtime，PORTING-PI-GO.md 里的 Electron main 描述也已过时，应以 src-tauri 源码与 apps/desktop-tauri/README.md 为准
 LICENSE[FZ3S]: F:声明 desktop 目录整体以 LGPL-3.0-or-later 分发，与仓库根的 MIT 不同 | R:code:LICENSE,code:desktop/PORTING-PI-GO.md | A:- | S:许可边界只到 desktop：分发组合按 LGPL 处理 desktop、其余按 MIT
 PORTING-PI-GO.md[SV6L]: F:记录 PI-Desktop 移植到 pi-agent-go 的来源、许可与策略：保留桌面壳、换掉 agent 内核，并划分四个进程的所有权边界 | R:code:desktop/LICENSE,code:desktop/INTEGRATION-PLAN.md | A:- | S:文中仍写 Electron Main 为壳层，实为 Tauri；三条不变式（NDJSON JSON-RPC 契约、数据目录与许可边界）才是移植的真正约束
-README.md[SZ8L]: F:PI-Desktop 英文产品主页：定位、功能截图、模型与 Provider、安装与开发说明以及链接矩阵 | R:code:desktop/README.zh-CN.md | A:- | S:徽章与下载链接指向上游 vastsa/PI-Desktop 仓库与 pi-docs.aiuo.net，与本仓库路径不一致，核对发布渠道时需区分
-README.zh-CN.md[SZ7L]: F:PI-Desktop 中文产品主页，与英文版逐节对应 | R:code:desktop/README.md | A:- | S:改动产品说明时需与 desktop/README.md 双向同步，docs-check 只比对文档语言配对而非这份 README
+README.md[SZ8L]: F:PI-Desktop 英文产品主页：定位、功能截图、模型与 Provider、安装与开发说明、能力清单与链接矩阵 | R:code:desktop/README.zh-CN.md | A:- | S:徽章与下载链接指向上游 vastsa/PI-Desktop 仓库与 pi-docs.aiuo.net，与本仓库路径不一致；能力清单里的 Live Compact 一句标注默认关闭、原文仍留在聊天里且切前先备份
+README.zh-CN.md[SZ7L]: F:PI-Desktop 中文产品主页，与英文版逐节对应 | R:code:desktop/README.md | A:- | S:改动产品说明时需与 desktop/README.md 双向同步，docs-check 只比对文档语言配对而非这份 README；同一处能力英文写 Live Compact 而中文写轮末本地小切，检索要两边都试
 SECURITY.md[SS7T]: F:安全披露政策：只维护最新发布版、禁止公开提 issue 与 PR 报漏洞、给出私有报告地址与处理时限与范围 | R:code:desktop/CONTRIBUTING.md,code:desktop/.github/ISSUE_TEMPLATE/bug_report.yml | A:- | S:漏洞不得经公开 GitHub issue、PR 或 discussion 报告；报告前必须自行清除 API key、token 与私人源码，且项目无安全赏金
 biome.json[FC3T]: F:Biome 的检查与格式化范围配置，只覆盖渲染层 features 下的 TS/TSX | R:code:desktop/apps/desktop-tauri/package.json | A:- | S:includes 只列 features 下的子目录，新增目录要手动加入否则不进检查范围
 build-windows-local.cmd[OV3T]: F:Windows 本地构建入口：用 PowerShell 执行 build-windows-local.ps1 并提示日志位置 | R:code:desktop/build-windows-local.ps1 | A:- | S:必须在普通 CMD/PowerShell 窗口运行，不能在代理会话里跑；可能被杀软拦
@@ -162,8 +131,9 @@ fsops.rs[RD6L]: F:只读的工作区文件面板：用户主动浏览被限在�
 git_clone.rs[IN7M]: F:project/clone 通道：把远端仓库克隆到用户选的目录，在特权侧重做 URL 校验并且 git 不经过 shell 也不弹终端提示 | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:clone | S:渲染层不被信任，校验必须在这里重做；仓库名只接受公开主机且 URL 不得带凭证，超时 600 秒避免挂死的传输占住 invoke
 importer.rs[ID7L]: F:从本地 agent 存储（Claude Code、Codex、OpenCode、Pi）导入会话：扫描是显式动作且只回公开候选，运行阶段再把缓存文件转成 host 会话 | R:code:desktop/apps/desktop-tauri/src-tauri/src/importer_opencode_sqlite.rs,code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:- | S:转录被归一化为 user 与 assistant 文本行，工具与系统行没有调用元数据就无法落库；消息上限 10000 条、标题上限 80 字符
 importer_opencode_sqlite.rs[ID6L]: F:读取把存储放在 SQLite 而非 storage 会话 JSON 树的 OpenCode 会话：表结构从数据库发现而不硬编码，看不懂的会话由调用方跳过 | R:code:desktop/apps/desktop-tauri/src-tauri/src/importer.rs | A:- | S:活文件连 WAL 旁车一起复制后才打开，运行中的 OpenCode 看不到写入、本进程也不占它存储的锁
-launch.rs[AB8L]: F:agent 运行期启动：选定 provider 与模型、解析 API 密钥、加载项目指令，装配 agent.prompt 的 sidecarParams 与插件与子代理目录 | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs,code:desktop/apps/desktop-tauri/src-tauri/src/models.rs | A:launch,effective_api_style | S:线协议按模型绑定覆盖 provider 全局格式（OAuth 目录会混 OpenAI 与 Anthropic 模型）；OAuth 行在这里只解析短期 access token，sidecar 可逐请求要新的，但永远拿不到 refresh token
-main.rs[ER8M]: F:Tauri 壳入口：初始化日志与数据目录、建两个后端客户端与通知通道、装配插件与 MCP 运行时、注册窗口与托盘、开控制端点与远程通道监护 | R:code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs,code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/events.rs,code:desktop/apps/desktop-tauri/src-tauri/src/remote_channel.rs,code:desktop/apps/desktop-tauri/src-tauri/src/control_server.rs | A:main | S:通知通道必须先于两个后端客户端存在：读取任务从第一行起就在往里推消息；host 客户端启动时剥掉 HTTP_PROXY 等代理变量而 sidecar 不剥；进程退出前必须 shutdown 远程通道，否则留下的机器人只会报连接错误
+launch.rs[AB8L]: F:agent 运行期启动：选定 provider 与模型、解析 API 密钥、加载项目指令，装配 agent.prompt 的 sidecarParams 与插件与子代理目录，并把 settings 的 liveCompact 透传给 sidecar | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs,code:desktop/apps/desktop-tauri/src-tauri/src/models.rs | A:launch,effective_api_style | S:线协议按模型绑定覆盖 provider 全局格式（OAuth 目录会混 OpenAI 与 Anthropic 模型）；OAuth 行在这里只解析短期 access token 而不给 refresh token；liveCompact 每次 prompt 都带上，所以开关在下一个 prompt 才生效
+live_compact.rs[IO7S]: F:只读聚合 Live Compact 统计：扫描数据目录各会话的 live-compact/state.json，累加 cuts 与 savedTokens 与 backupBytes 并取最新 lastCutAt | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/main.rs | A:stats | S:最多扫 1000 个 scratch 目录；只读 state.json 的 stats 块，从不打开备份文件；损坏或外来的 state 文件跳过而不报错；统计块缺失时用 cuts 数组长度兜底
+main.rs[ER8M]: F:Tauri 壳入口：初始化日志与数据目录、建两个后端客户端与通知通道、装配插件与 MCP 运行时、注册窗口与托盘、开控制端点与远程通道监护 | R:code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs,code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/events.rs,code:desktop/apps/desktop-tauri/src-tauri/src/remote_channel.rs,code:desktop/apps/desktop-tauri/src-tauri/src/control_server.rs,code:desktop/apps/desktop-tauri/src-tauri/src/live_compact.rs | A:main | S:通知通道必须先于两个后端客户端存在：读取任务从第一行起就在往里推消息；host 客户端启动时剥掉 HTTP_PROXY 等代理变量而 sidecar 不剥；进程退出前必须 shutdown 远程通道
 market.rs[IE7L]: F:桌面独占的 MCP 与 Skill 市场通道：只读 HTTP，要求源 URL 为公开 HTTPS、逐跳重验重定向并限制响应大小，单个源失败不影响其余结果 | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:- | S:失败源的 id 通过 failedSources 回给 UI；限制为 16 个源、响应 4MiB、最多 3 次重定向、15 秒超时，技能源有 600 秒缓存
 mcp.rs[IE8L]: F:用户自有 MCP 服务器：连接与发现工具、执行工具、回答设置页的连接测试；工具对模型暴露为 mcp_服务器id_工具名 | R:code:desktop/apps/desktop-tauri/src-tauri/src/events.rs,code:desktop/apps/desktop-tauri/src-tauri/src/aoci.rs | A:- | S:权限与风险与契约模式由 host-core 统一把关，调用同样走 plugins.execute；AOCI 只读工具（get_entries/header/overview/rules/search/report）声明低风险跳过审批，三个写入工具保持中风险
 model_config_import.rs[IC6L]: F:从本地 agent 存储（Claude Code、Codex、OpenCode、Pi、CC Switch）导入模型配置：扫描返回不带凭证的公开草稿，用户选中后才经 providers.create 写入 | R:code:desktop/apps/desktop-tauri/src-tauri/src/catalog.rs,code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:- | S:密钥留在主进程缓存、只经 host 写入；这些工具的 OAuth 授权从不复制
@@ -182,7 +152,7 @@ proxy_test.rs[TQ4T]: F:network/testProxy 通道：验证用户配的代理能否
 pulls.rs[IQ5S]: F:pulls/list 通道：通过 GitHub CLI 读当前工作区的打开中 pull request 列表 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs | A:list | S:缺 gh 或未登录必须报错而不是回空列表（空列表会被读成没有待审）；超时 30 秒并设 GH_PROMPT_DISABLED，避免没人能答的提示挂住进程
 queue.rs[DW6M]: F:Host 自有的 turn 队列：持久化条目由宿主完成，本模块补齐 RPC 要求的渲染层字段（principal、输入哈希、权限模式），并在一个 turn 结束后跑队头条目 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:push | S:渲染层只送内容与附件，其余字段由壳补，不要在前端伪造 principal
 remote_channel.rs[AI8L]: F:远程控制通道的桌面侧：存设置与密钥、定位 pigo 二进制、启停 pigo im serve 子进程，并在它崩溃后按退避自动重启 | R:code:desktop/apps/desktop-tauri/src-tauri/src/control_server.rs,code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs,code:desktop/apps/desktop-tauri/src-tauri/src/main.rs | A:spawn_supervisor,start,stop,view,save | S:刻意不含 agent 逻辑：新行为属于 Go 侧，本模块只负责传旗标；设置存数据目录 im-channel.json（密钥不回传渲染层），生成 im-channel.toml 交给子进程，日志只留最近 240 行；子进程退出码 3 表示微信 token 已失效需重新扫码，此时不自动重启，其余意外退出按 2 秒起倍的退避（上限 60 秒）最多自动重启 5 次，连续运行满 120 秒才重置计数
-router.rs[EG9L]: F:pi_desktop_invoke 唯一 Tauri 命令，所有渲染层通道经此分发：先纯 proxy 行，再本地或包裹处理器，未承载的通道返回显式 phase-2 标记 | R:code:desktop/apps/desktop-tauri/src-tauri/src/proxy.rs,code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs | A:pi_desktop_invoke | S:plugin/loadDev 故意不列入 PLUGIN_ROW_CHANNELS：它是要先问用户取目录的包裹通道，列成转发行会在文件选择器之前就因空参数被拒；插件注册表变更需同时和后端与 Node 运行时对账
+router.rs[EG9L]: F:pi_desktop_invoke 唯一 Tauri 命令，所有渲染层通道经此分发：先纯 proxy 行，再本地或包裹处理器，未承载的通道返回显式 phase-2 标记 | R:code:desktop/apps/desktop-tauri/src-tauri/src/proxy.rs,code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs,code:desktop/apps/desktop-tauri/src-tauri/src/live_compact.rs | A:pi_desktop_invoke | S:plugin/loadDev 故意不列入 PLUGIN_ROW_CHANNELS：它要先问用户取目录；插件注册表变更需同时和后端与 Node 运行时对账；pi-desktop/liveCompact/stats 是只读本地处理器，不经后端
 rpc.rs[RR8L]: F:面向两个后端子进程（Rust host-core 与 Go agent sidecar）的 NDJSON JSON-RPC 2.0 客户端，带超时、重试、崩溃监护与退避 | R:code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs,code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs | A:- | S:一行一个 JSON 对象、行上限 64MiB、默认超时 130 秒；HOST_OVERLOADED 按 0/50/100/200/400 毫秒阶梯重试；区分传输失败与远程错误两种形态供信封映射
 scheduler.rs[AW5S]: F:无人值守的定时任务循环：问 host-core 哪些任务到期、为每个任务起一个 turn，并在启动失败时立即或在 turn 结束时结算 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/events.rs | A:- | S:只启动 permissionMode 为 auto 的任务：无人值守的 ask 运行会卡在没人能给的审批上；轮询 60 秒、首轮延后 15 秒等主机握手与配置落定
 session_export.rs[ID6M]: F:按 pigo JSONL 线格式导出会话（与 CLI 的 /export 对齐），让导出的会话能被同一桌面端导入或被 CLI 直接续跑 | R:code:desktop/apps/desktop-tauri/src-tauri/src/importer.rs | A:- | S:必须严格对齐 CLI 格式：首行 SessionHeader，之后每条 entryWire 组成线性父链（CLI 的 PathToLeaf 回放的是退化树），schema 版本为 3
@@ -351,7 +321,8 @@ session-collaboration-view.ts[DU4T]: F:会话协作状态到本地化文案键�
 useSessionHoverCard.ts[DU4T]: F:会话悬停卡的开关与悬停延迟与目标元素定位 | R:code:desktop/apps/desktop-tauri/src/features/sessions/SessionHoverCard.tsx | A:useSessionHoverCard | S:临时打开与悬停打开分开记账，否则鼠标移入卡片时会立即消失
 
 ===/<repository>/desktop/apps/desktop-tauri/src/features/settings/===
-SettingsPage.tsx[EU7L]: F:设置页总装：按标签组织通用与模型与 Agent 与开发者各区，并协调设置的读取与保存 | R:code:desktop/apps/desktop-tauri/src/features/settings/agent-sections.tsx,code:desktop/apps/desktop-tauri/src/features/settings/developer-sections.tsx | A:SettingsPage | S:设置项以 AppSettings 为单一真相，子分区只拿当前值与保存回调，不得各自缓存一份
+LiveCompactSection.tsx[DU5S]: F:AI 设置页的可选 Live Compact 卡片：启用与召回工具两个开关加聚合统计展示 | R:code:desktop/apps/desktop-tauri/src/lib/api.ts,code:desktop/apps/desktop-tauri/src/features/settings/SettingsPage.tsx | A:LiveCompactSection | S:刻意不暴露自动压缩预算旋钮（D200 与 ADR 0061 已把它们从设置里移除）；召回开关在未启用时禁用；统计读不到时显示空态文案而不报错
+SettingsPage.tsx[EU7L]: F:设置页总装：按标签组织通用与模型与 Agent 与开发者各区，并协调设置的读取与保存 | R:code:desktop/apps/desktop-tauri/src/features/settings/agent-sections.tsx,code:desktop/apps/desktop-tauri/src/features/settings/developer-sections.tsx,code:desktop/apps/desktop-tauri/src/features/settings/LiveCompactSection.tsx | A:SettingsPage | S:设置项以 AppSettings 为单一真相，子分区只拿当前值与保存回调，不得各自缓存一份；LiveCompactSection 必须排在 defaultsTitle 卡片之后，测试按源码位置断言
 agent-sections.tsx[EU7L]: F:设置的 Agent 区：项目指令与子代理与技能与 MCP 与 AOCI 认知索引各页的挂载与导入入口 | R:code:desktop/apps/desktop-tauri/src/features/settings/SettingsPage.tsx,code:desktop/apps/desktop-tauri/src/components/settings/AgentAociPage.tsx | A:- | S:导入候选（会话与模型配置）来自 lib/api，展示前不带凭证；确认后才写入 host
 developer-sections.tsx[EU5S]: F:设置开发者区：窗口关闭行为等开发期开关 | R:code:desktop/apps/desktop-tauri/src/features/settings/primitives.tsx | A:DeveloperSection | S:CloseBehavior 取值与壳侧 shell.rs 一致（ask/tray/quit）
 primitives.tsx[EU6M]: F:设置页共用基座：SettingsCard 与 SettingsRow 与命令 shell 选择器等行组件 | R:code:desktop/apps/desktop-tauri/src/components/settings/ModelConfigPage.tsx | A:SettingsCard,SettingsRow | S:多个设置页面共用本文件的卡片与行，改布局会连带所有设置页
@@ -370,7 +341,7 @@ use-update-state.ts[DU3T]: F:订阅应用更新状态：初始快照加后续推
 
 ===/<repository>/desktop/apps/desktop-tauri/src/lib/===
 aoci-prompt.ts[DU3T]: F:生成建索引对话的预填提示词，只点名 aoci_rules 一个入口 | R:code:desktop/apps/desktop-tauri/src/components/ProjectCognitionDialog.tsx | A:aociBuildPrompt | S:批次机制归实时 Guide，写进提示词就会随工具变化而错
-api.ts[IG8L]: F:渲染层到壳的唯一调用层：把每个通道包装成带类型的异步方法，并统一处理 Result 信封与事件订阅 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs | A:api | S:pi_desktop_invoke 永不 reject，错误以 ok:false 的信封回来；新增通道必须同时改 router.rs 与本文件
+api.ts[IG8L]: F:渲染层到壳的唯一调用层：把每个通道包装成带类型的异步方法，并统一处理 Result 信封与事件订阅 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs | A:api | S:pi_desktop_invoke 永不 reject，错误以 ok:false 的信封回来；新增通道必须同时改 router.rs 与本文件；liveCompactStats 走 IPC.invoke.liveCompactStats 且只读
 app-language.ts[CL4T]: F:把设置里的语言偏好应用到 i18next 与文档语言属性 | R:code:desktop/apps/desktop-tauri/src/features/app/useAppShellRuntime.tsx | A:applyAppLanguage | S:语言判别与回退在 @pi-desktop/i18n 的 isAppLocale 与 resolveLocale
 assistant-turns.ts[DU6L]: F:把消息流聚合成一轮轮助手活动：思考与工具与正文与压缩标记与委派子代理与用量 | R:code:desktop/apps/desktop-tauri/src/features/chat/transcript/AssistantTurn.tsx,code:desktop/apps/desktop-tauri/src/lib/tool-display.ts | A:buildTranscriptEntries | S:委派开头的判定在 lib/tool-display 的 isDelegationStartTool，不要在调用方另写一份工具名单
 bootstrap-result.ts[DU3T]: F:把启动时的设置请求与快照请求分开结算，其中一项失败不丢掉另一项 | R:code:desktop/apps/desktop-tauri/src/features/app/useAppShellRuntime.tsx | A:settleBootstrapRequests | S:启动时一个无关读取失败不得让仍能渲染设置界面的配置一起丢掉
@@ -416,7 +387,7 @@ session-projects.ts[DU3T]: F:从会话列表汇总出项目列表 | R:code:deskt
 session-thinking.ts[DU5S]: F:会话与输入区的思考档位解析与 provider 可选档位 | R:code:desktop/apps/desktop-tauri/src/features/chat/composer/hooks/useComposerModelMenu.ts | A:providerThinkingLevels,resolveComposerThinkingProvider | S:档位阶梯必须与 shared 的 THINKING_LEVELS 同步（off 到 max）
 session-transcript.ts[DU6M]: F:会话转录的本地缓存与乐观消息合并，含附件与文件引用 | R:code:desktop/apps/desktop-tauri/src/lib/session-panes.ts | A:- | S:乐观插入的消息必须与服务端回推的同一消息去重，否则会双显
 session-tree.ts[DU6M]: F:会话树与分支结构构建：节点扇平、祖先链与分支点 | R:code:desktop/apps/desktop-tauri/src/lib/session-fork.ts,code:desktop/apps/desktop-tauri/src/components/SessionTreePanel.tsx | A:flattenSessionForest,SessionTreeNode | S:变更回滚状态结合 workspace-review，不要在树里重算
-settings-search.ts[DU6M]: F:设置项 IA 的数据索引：供设置导航与全局搜索共用，按关键词键匹配翻译文案 | R:code:desktop/apps/desktop-tauri/src/components/SearchDialog.tsx,code:desktop/apps/desktop-tauri/src/features/settings/SettingsPage.tsx | A:searchSettings | S:关键词写的是 i18n 键而不是字面文案，所以搜主题与 theme 都能命中，新增设置行必须同步本索引
+settings-search.ts[DU6M]: F:设置项 IA 的数据索引：供设置导航与全局搜索共用，按关键词键匹配翻译文案，AI 区已含 Live Compact 四行 | R:code:desktop/apps/desktop-tauri/src/components/SearchDialog.tsx,code:desktop/apps/desktop-tauri/src/features/settings/SettingsPage.tsx | A:searchSettings | S:关键词写的是 i18n 键而不是字面文案，所以搜主题与 theme 都能命中；新增设置行必须同步本索引（测试按 id 段切片断言）
 shiki.ts[DU6M]: F:Shiki 高亮器封装：语言按需加载、主题随明暗模式、订阅版本变化 | R:code:desktop/apps/desktop-tauri/src/components/Markdown.tsx,code:desktop/apps/desktop-tauri/src/components/workpanel/FileViewer.tsx | A:ensureLang,subscribeHighlighter,themeForMode | S:语法按需加载，组件必须先 ensureLang 并订阅版本变化，否则新语言不会被加载
 sidebar-preferences.ts[DU7L]: F:侧边栏本地偏好与项目路径归一化与项目名长度上限 | R:code:desktop/apps/desktop-tauri/src/components/Sidebar.tsx | A:normalizeProjectPath,MAX_PROJECT_NAME_CHARS | S:本文件保留一份 normalizeProjectPath 本地实现，是为了能在 Node 的 TS 测试加载器里直接跑纯模块
 sidebar-project-reorder.ts[DU3T]: F:标题拖拽重排的触发阀值判定，区分点击与按住移动 | R:code:desktop/apps/desktop-tauri/src/components/Sidebar.tsx | A:projectReorderShouldArm | S:指针行程超过 8 像素（PROJECT_REORDER_ARM_PX）才武装拖拽
@@ -596,6 +567,7 @@ session-tree-commands.test.mjs[TZ4S]: F:锁定 /tree 与 /rewind 的跨层契约
 settings-font-picker.test.mjs[TU4T]: F:验证字体选择器的样式与交互契约 | R:code:desktop/apps/desktop-tauri/src/components/settings/FontFamilyRow.tsx | A:- | S:-
 settings-font-size.test.mjs[TU4T]: F:验证字号缩放设置项的上下限与写入 | R:code:desktop/apps/desktop-tauri/src/components/settings/FontSizeRow.tsx | A:- | S:-
 settings-language-picker.test.mjs[TU4T]: F:锁定语言选择行的源码契约：锚定菜单与设置列宽、选项来自随包语言登记表、本称不翻译、Auto 显示检测语言、旧 locale 回退 Auto | R:code:desktop/apps/desktop-tauri/src/components/settings/LanguageRow.tsx,code:desktop/apps/desktop-tauri/test/helpers/source-contracts.mjs | A:- | S:-
+settings-live-compact.test.mjs[TZ4T]: F:锁定 Live Compact 设置卡片的源码契约：卡片位置在 Defaults 之后、写 settings.liveCompact 并读 stats、搜索索引键与 en/zh-CN 目录插值一致 | R:code:desktop/apps/desktop-tauri/src/features/settings/LiveCompactSection.tsx | A:- | S:以读源码文本方式断言，卡片位置靠 indexOf 比较，重排 AI 设置区或改卡片标记会挂；只断言目录里有这些键与插值，不管文案对不对
 settings-project-archive.test.mjs[TU4S]: F:验证项目归档页的分组与计数与样式契约 | R:code:desktop/apps/desktop-tauri/src/styles/projects.css | A:- | S:-
 settings-responsive-layout.test.mjs[TU3T]: F:验证设置页的响应式布局样式契约 | R:code:desktop/apps/desktop-tauri/src/styles/settings.css | A:- | S:-
 settings-theme-picker.test.mjs[TU4T]: F:验证主题选择行的内置项置顶与搜索匹配 | R:code:desktop/apps/desktop-tauri/src/components/settings/ThemeRow.tsx | A:- | S:-
@@ -699,7 +671,7 @@ project_delete.rs[DP8L]: F:删除一个逻辑项目：删它拥有的会话与�
 providers.rs[DC3T]: F:provider 子系统模块根：共用导入与重导出面 | R:code:desktop/crates/host-core/src/providers/catalog.rs | A:- | S:-
 review.rs[DR7L]: F:按消息锚定的工作区变更快照：在工具执行时捕获证据，回滚受执行后内容哈希保护 | R:code:desktop/apps/desktop-tauri/src/lib/workspace-review.ts | A:- | S:旧内容存在工作区外，以免后续提交抹掉评审历史；不依赖可变 git 工作树重构证据
 scheduled.rs[DM7L]: F:定时任务定义与增删改查，线格式与旧版 scheduled-tasks.json 兼容（camelCase 与 RFC3339） | R:code:desktop/crates/host-core/src/sessions.rs,code:desktop/apps/desktop-tauri/src-tauri/src/scheduler.rs | A:- | S:为了渲染层不改代码，线格式必须维持旧桌面格式；真正的到点执行在壳的调度循环里，不在本模块
-scratch.rs[DR5S]: F:每会话的临时目录：落在数据目录下而不是用户工作区，并在会话删除与启动清扫时回收 | R:code:desktop/crates/host-core/src/main.rs | A:sweep | S:目录路径为 <data_dir>/scratch/<session_id>/；超过阀值的陈旧目录即使会话仍在也会被启动清扫删除
+scratch.rs[DR5S]: F:每会话的临时目录：落在数据目录下而不是用户工作区，并在会话删除与启动清扫时回收 | R:code:desktop/crates/host-core/src/main.rs | A:sweep | S:目录路径为 data_dir/scratch/session_id/；清扫判陈旧取整棵子树里最新的 mtime，所以嵌套写（tool-output spill 与 live-compact state）能让活跃会话不被误删；超过 7 天的陈旧目录即使会话仍在也会被删
 sessions.rs[DP8L]: F:会话的持久层主模块：创建与重命名与列表与模式与权限模式与标题上限与会话工作区 | R:code:desktop/crates/host-core/src/transcripts.rs,code:desktop/crates/host-core/src/notifications.rs | A:create_session_with_options,normalize_mode,is_valid_mode | S:MODES 只有 plan 与 goal 与 agent 三种，旧值 chat 在 normalize_mode 里被归一为 plan；标题上限 MAX_SESSION_TITLE_CHARS=80
 state.rs[DP6M]: F:host-core 进程状态：数据库与密钥库与各管理器（权限与插件与计划与工具预算与 MCP） | R:code:desktop/crates/host-core/src/rpc/mod.rs | A:AppState | S:HOST_VERSION 与 PROTOCOL_VERSION 是握手身份，与壳侧 state.rs 必须一致
 tool_budget.rs[RP5M]: F:工具执行的在途配额：读写与变更与 shell 各自的并发上限与每会话变更限制 | R:code:desktop/crates/host-core/src/tools/mod.rs | A:ToolBudget | S:总在途 16 与 shell 4 与读 8 与变更 2，其中每会话变更只能 1：并发上限就是资源保护阈值
@@ -749,7 +721,7 @@ tests.rs[CP7L]: F:provider 行为测试：建档与改模与凭证引用与校�
 validation.rs[CS5S]: F:provider 自定义请求头的白名单校验：头数与键值字节上限与禁止的头名 | R:code:desktop/crates/host-core/src/providers/catalog.rs | A:MAX_HEADERS | S:最多 32 个 header；authorization 与 host 等禁止由用户自填，避免绕过鉴权链路
 
 ===/<repository>/desktop/crates/host-core/src/rpc/===
-mod.rs[ED8L]: F:host-core 的 NDJSON JSON-RPC 服务：stdin 读线程与 stdout 写线程、按 method 分发到各领域模块、通知与审批与取消 | R:code:desktop/crates/host-core/src/state.rs,code:desktop/crates/host-core/src/tools.rs,code:desktop/apps/desktop-tauri/src-tauri/src/rpc.rs | A:serve | S:单行上限 64MiB；stdout 写线程关闭宽限 5 秒，而临时 I/O 错误单独识别以免误判；大粘贴阀值限制在 1 到 1000000
+mod.rs[ED8L]: F:host-core 的 NDJSON JSON-RPC 服务：stdin 读线程与 stdout 写线程、按 method 分发到各领域模块、通知与审批与取消，并校验 settings.set 的字段范围 | R:code:desktop/crates/host-core/src/state.rs,code:desktop/crates/host-core/src/tools.rs,code:desktop/apps/desktop-tauri/src-tauri/src/rpc.rs | A:serve | S:单行上限 64MiB；stdout 写线程关闭宽限 5 秒；settings.set 只校验已知字段（liveCompact 的 startTokens 1000-200000、keepRounds 0-10、chunkMinTokens 200-50000，布尔须为布尔），未知键保持宽松
 
 ===/<repository>/desktop/crates/host-core/src/session_collaboration/===
 mod.rs[DP6M]: F:会话协作模块根：持久化的来源信息与幂等投递与按轮次结算，执行仍归 Agent Host | R:code:desktop/crates/host-core/src/session_collaboration/repository.rs | A:- | S:本模块从不启动 runtime；表由 schema.sql 定义，由 db 迁移时建
@@ -1086,7 +1058,8 @@ vercel.json[FC3T]: F:文档站的 Vercel 部署配置：声明 VitePress 框架�
 0257-multi-project-root-membership.md[SZ3L]: F:决策：一个文件夹可同时属于多个逻辑项目，会话归属按显式绑定解析 | R:code:desktop/crates/host-core/src/db/project_groups.rs,code:desktop/crates/host-core/src/project_delete.rs | A:- | S:project_id 是 ON DELETE SET NULL，归属必须显式解析
 0258-delete-project-cascades-app-data-not-files.md[SZ2T]: F:决策：删项目级联删会话与任务与记忆，但绝不触碰磁盘文件 | R:code:desktop/crates/host-core/src/project_delete.rs | A:- | S:只删应用数据目录下的行，项目文件夹字节不动
 0259-english-and-simplified-chinese-shell-locales.md[SZ6T]: F:决策：外壳语言只保留英语与简体中文，删除 zh-TW/de/es/fr/ko/tr 目录并保留注册表与可搜索选择器 | R:code:desktop/packages/i18n/src/index.ts,code:desktop/docs/spec/04-ux/02-i18n-english-first.md,code:desktop/docs/spec/08-meta/decisions-log.md | A:- | S:已删的 locale id 不做迁移：旧设置里的 zh-TW/de/ko 等值按 Auto 解析；插件清单仍只有 en + zh-CN
-README.md[SZ5M]: F:ADR 目录总览：逐条 ADR 的编号、标题与状态索引，并指向中文 ADR 阅读入口 | R:code:desktop/docs/zh-CN/adr/index.md | A:- | S:决策编号、状态与英文原文才是权威，中文索引只做部分映射；末尾 active-turn-steering 行重复是既存缺陷
+0260-live-compact-turn-end-local-reduction.md[SZ8S]: F:决策：Live Compact 是轮末本地可选缩减——只改模型可见消息列表、宿主转录与 UI 保留原文、默认关闭、失败闭锁 | R:code:desktop/docs/spec/03-runtime/21-live-compact.md,code:desktop/docs/adr/README.md | A:- | S:三条最易踩：只替换 model-facing 列表且切前写内容寻址备份；候选按 index 升序切（最新卡片是 floor，降序会把老结果永久搁浅）；估算器统一到 weighted-rune-v1 使中文会话更早触发且这是有意修正
+README.md[SZ5M]: F:ADR 目录总览：逐条 ADR 的编号、标题与状态索引，并指向中文 ADR 阅读入口 | R:code:desktop/docs/zh-CN/adr/index.md | A:- | S:决策编号、状态与英文原文才是权威，中文索引只做部分映射；最新编号到 0260（Live Compact，状态 Accepted for implementation 并注明保留 D200 与 ADR 0061）；末尾 active-turn-steering 行重复是既存缺陷
 active-turn-steering.md[SZ2T]: F:决策：把输入区的 steer 绑定到当前持久轮次 | R:code:desktop/crates/host-core/src/rpc/mod.rs | A:- | S:-
 global-sidebar-pins.md[SZ2T]: F:决策：在侧边栏给出全局置顶分区 | R:code:desktop/apps/desktop-tauri/src/lib/sidebar-session-groups.ts | A:- | S:-
 subagent-model-opt-in.md[SZ2T]: F:决策：把子代理模型的可选授权与定义钉定分开 | R:code:desktop/crates/host-core/src/agent_capabilities.rs | A:- | S:不能因钉定而静默放开被 opt-out 的模型
@@ -1153,7 +1126,8 @@ README.md[SZ2T]: F:架构与工程目录索引 | R:code:desktop/docs/spec/02-arc
 18-line-anchored-edit-contract.md[SZ7L]: F:行锚编辑契约规范（ADR 0087）：标签与快照与补丁语言与错误恢复 | R:code:desktop/crates/host-core/src/tools/hashline/mod.rs,code:desktop/crates/host-core/src/tools/hashline/tag.rs | A:- | S:实现真相在 host-core 的 tools/hashline/ 目录
 19-remote-agent-control-protocol.md[SZ8L]: F:RACP 远程 agent 控制协议规范（1.0）：远程观察与控制的消息与边界 | R:code:desktop/docs/spec/02-architecture/05-remote-agent-control.md | A:- | S:协议名 PI Remote Agent Control Protocol，版本 1.0
 20-staff-employees.md[SZ7L]: F:员工子系统规范（ADR 0252）：持久员工与凭证配置与共享记忆，存储 schema v17 | R:code:desktop/crates/host-core/src/staff/mod.rs,code:desktop/docs/adr/0252-staff-employees-and-shared-memory.md | A:- | S:schema v17，归 Rust host-core 拥有
-README.md[SZ2T]: F:运行时核心规范目录索引 | R:code:desktop/docs/spec/03-runtime/01-ipc-protocol.md | A:- | S:-
+21-live-compact.md[SZ7M]: F:规范 Live Compact：触发时机与三条不变式、选项默认值表、候选选择顺序、卡片形状、state.json 结构以及设置与统计与召回面 | R:code:desktop/docs/adr/0260-live-compact-turn-end-local-reduction.md,code:desktop/docs/spec/03-runtime/02-agent-runtime.md | A:- | S:三条不变式是不写会话日志、前缀稳定（切点只右移）、失败闭锁；加权 rune 估算器是全局 Go 侧改动，三个显示用估算不在同一标尺内且不声称一致
+README.md[SZ2T]: F:运行时核心规范目录索引 | R:code:desktop/docs/spec/03-runtime/01-ipc-protocol.md,code:desktop/docs/zh-CN/spec/03-runtime/README.md | A:- | S:目录表新增 21-live-compact 行，与中文镜像成对
 
 ===/<repository>/desktop/docs/spec/04-ux/===
 01-ui-ia.md[SZ6M]: F:UI 信息架构规范：已发布的 Codex 对齐壳层诸区域、目的地、浮层、键盘映射与状态相关界面约束 | R:code:desktop/apps/desktop-tauri/src/features/app/AppShell.tsx,code:desktop/docs/zh-CN/spec/04-ux/01-ui-ia.md | A:- | S:侧边栏展开固定 275px，旧构建持久化的宽度偏好被忽略；外壳译文只随 en 与 zh-CN 发布；组件细节看 08-component-spec
@@ -1161,7 +1135,7 @@ README.md[SZ2T]: F:运行时核心规范目录索引 | R:code:desktop/docs/spec/
 03-permission-ux.md[SZ5S]: F:权限 UX 规范：让高风险本地动作可见、可中断、可预测 | R:code:desktop/apps/desktop-tauri/src/components/PermissionCard.tsx | A:- | S:权限模式矩阵是本文件定义的，跨模式行为不得自行其是
 04-builtin-commands.md[SZ6M]: F:内置命令规范：不带插件时可用的一方命令面板条目（与输入区斜杠菜单同源） | R:code:desktop/apps/desktop-tauri/src/lib/commands.ts,code:desktop/docs/adr/0106-core-five-builtin-commands.md | A:- | S:同一组条目同时用于命令面板与 composer 的斜杠菜单
 05-onboarding.md[SZ3T]: F:引导规范：MVP 用行内首次-run 清单而非多页向导弹窗 | R:code:desktop/apps/desktop-tauri/src/components/OnboardingChecklist.tsx | A:- | S:-
-06-settings-ia.md[SZ7L]: F:设置信息架构规范：全窗设置页取代应用侧边栏与主壳，以及与启动读取失败的解耦 | R:code:desktop/apps/desktop-tauri/src/features/settings/SettingsPage.tsx | A:- | S:无关的启动读取失败不得连带丢掉还能渲染设置的配置
+06-settings-ia.md[SZ7L]: F:设置信息架构规范：全窗设置页取代应用侧边栏与主壳，以及与启动读取失败的解耦 | R:code:desktop/apps/desktop-tauri/src/features/settings/SettingsPage.tsx,code:desktop/docs/spec/03-runtime/21-live-compact.md | A:- | S:无关的启动读取失败不得连带丢掉还能渲染设置的配置；Live Compact 卡片是独立可选项（ADR 0260），自动压缩预算控件仍按 D200 不恢复，搜索只索引它自己的键
 07-ui-design-system.md[SZ7L]: F:设计系统规范：视觉令牌与组件基础与布局度量的单一真相，含亮暗主题对比度要求 | R:code:desktop/apps/desktop-tauri/src/styles/tokens.css | A:- | S:是开发者工作站而非营销页，两套主题都要高可读与高对比
 08-component-spec.md[SZ6L]: F:组件规范：每个界面部件的解剖、状态与尺寸与可访问性 | R:code:desktop/docs/spec/04-ux/01-ui-ia.md,code:desktop/docs/spec/04-ux/07-ui-design-system.md | A:- | S:篇幅最大的 UX 规范；交互行为在 09-interaction-patterns
 09-interaction-patterns.md[SZ7L]: F:交互模式规范：焦点、键盘、悬停、拖拽与对话框的通用行为 | R:code:desktop/docs/spec/04-ux/08-component-spec.md | A:- | S:-
@@ -1179,7 +1153,7 @@ README.md[SZ2T]: F:安全规范目录索引 | R:code:desktop/docs/spec/05-securi
 01-mvp-milestones.md[SZ5S]: F:MVP 里程碑规范：从 M0 规范冻结到后续版本切片的清单 | R:code:desktop/docs/spec/06-delivery/02-acceptance-criteria.md | A:- | S:各切片勾选状态是交付进度的规范侧记录
 02-acceptance-criteria.md[SZ5S]: F:验收标准：M1–M4 已验收，M5 项跟踪在里程碑文档 | R:code:desktop/docs/spec/06-delivery/01-mvp-milestones.md | A:- | S:M1–M4 于 2026-07-25 验收（依 BOARD 验证快照）
 03-ai-development-workflow.md[SZ7L]: F:AI 辅助开发流程规范：面向 AI Agent 与人类协作者的变更前阅读、验证与交付步骤 | R:code:desktop/AGENTS.md,code:desktop/docs/spec/00-baseline.md | A:- | S:与 AGENTS.md 与 decisions-log 互为交叉引用，三者必须同步修改
-04-e2e-test-plan.md[SZ8L]: F:端到端测试计划：MVP 验收场景目录、场景模板、追踪矩阵与当前自动化边界 | R:code:desktop/apps/desktop-tauri/test/e2e/sidecar-protocol.test.mjs,code:desktop/docs/spec/06-delivery/05-change-checklist.md,code:desktop/docs/spec/06-delivery/02-acceptance-criteria.md | A:- | S:目录里的测试文件名只是历史验证证据而非活测试；当前活套件是 apps/desktop-tauri 的 node --test test/*.test.mjs，完整桌面 Playwright 仍在计划中
+04-e2e-test-plan.md[SZ8L]: F:端到端测试计划：MVP 验收场景目录、场景模板、追踪矩阵与当前自动化边界 | R:code:desktop/apps/desktop-tauri/test/e2e/sidecar-protocol.test.mjs,code:desktop/docs/spec/06-delivery/05-change-checklist.md,code:desktop/docs/spec/06-delivery/02-acceptance-criteria.md | A:- | S:目录里的测试文件名只是历史验证证据而非活测试；当前活套件是 apps/desktop-tauri 的 node --test test/*.test.mjs；新增的 E2E-LIVECOMPACT 场景把设置页无自动压缩卡片的断言一并钉住（ADR 0260）
 05-change-checklist.md[SZ6M]: F:变更清单：Agent 收尾前必须跑完的实操核对项 | R:code:desktop/docs/spec/06-delivery/03-ai-development-workflow.md,code:desktop/AGENTS.md | A:- | S:与 ai-development-workflow 与 e2e-test-plan 互为交叉引用
 06-release-runbook.md[SZ7L]: F:桌面发布手册：各平台产物、版本面门禁、签名与体积门槛以及原生 runner 打包命令 | R:code:desktop/scripts/check-release-docs.mjs,code:desktop/packages/shared/src/changelog.ts,code:desktop/docs/adr/0145-native-macos-intel-release-lane.md,code:desktop/.github/workflows/mirror-to-cnb.yml | A:- | S:文中 scripts/release-macos.sh 与 apps/desktop/release 路径在 Tauri 移植后已不存在；打 tag 前仍须更新版本面并通过 check:release-docs
 07-remote-control-rollout.md[SZ7L]: F:远程 agent 控制的交付与验收规范（post-MVP） | R:code:desktop/docs/spec/05-security/02-remote-control-security.md | A:- | S:状态为目标交付规格；D373/ADR 0205 经 D374 与 D375 修订
@@ -1206,11 +1180,11 @@ README.md[SZ2T]: F:插件系统规范目录索引，插件作者应先读面向�
 
 ===/<repository>/desktop/docs/spec/08-meta/===
 README.md[SZ2T]: F:元文档目录索引 | R:code:desktop/docs/spec/08-meta/decisions-log.md | A:- | S:-
-decisions-log.md[SZ8L]: F:决策流水：从基线 0.3.0 到 0.4.16 的 D 编号决定与理由，并按日期续记到 D422 | R:code:desktop/docs/spec/00-baseline.md,code:desktop/AGENTS.md,code:desktop/docs/adr/0259-english-and-simplified-chinese-shell-locales.md | A:- | S:D 编号是所有规范与 ADR 引用的权威；只增不改，被取代或修订的条款在条目内标注，不删原条目
+decisions-log.md[SZ8L]: F:决策流水：从基线 0.3.0 到 0.4.16 的 D 编号决定与理由，并按日期续记到 D423（Live Compact） | R:code:desktop/docs/spec/00-baseline.md,code:desktop/AGENTS.md,code:desktop/docs/adr/0259-english-and-simplified-chinese-shell-locales.md,code:desktop/docs/adr/0260-live-compact-turn-end-local-reduction.md | A:- | S:D 编号是所有规范与 ADR 引用的权威；只增不改，被取代或修订的条款在条目内标注，不删原条目；最新一条是 2026-12-23 的 D423（Live Compact 作为可选的轮末缩减）
 open-questions.md[SZ3T]: F:待定问题清单：尚未冻结的开放决策 | R:code:desktop/docs/spec/08-meta/decisions-log.md | A:- | S:已定决策进 decisions-log，本文件只留未决项
 
 ===/<repository>/desktop/docs/zh-CN/adr/===
-index.md[SZ5M]: F:中文 ADR 阅读入口：重点决策摘录加与英文索引部分对应的中文索引表 | R:code:desktop/docs/adr/README.md | A:- | S:中文表缺 0206-0240 与 0244-0257 等条目，编号、顺序与状态一律以英文 /adr/README 为准
+index.md[SZ5M]: F:中文 ADR 阅读入口：重点决策摘录加与英文索引部分对应的中文索引表 | R:code:desktop/docs/adr/README.md | A:- | S:中文表缺 0206-0240 与 0244-0257 等条目，编号与状态一律以英文 /adr/README 为准；表末已补到 0260（轮末本地小切）
 
 ===/<repository>/desktop/docs/zh-CN/guide/===
 index.md[SZ3T]: F:中文版「快速开始」导览页 | R:code:desktop/docs/guide/index.md | A:- | S:-
@@ -1261,7 +1235,8 @@ README.md[SZ2T]: F:中文版架构与工程目录索引 | R:code:desktop/docs/sp
 18-line-anchored-edit-contract.md[SZ6L]: F:中文版行锚定编辑契约规范（ADR 0087） | R:code:desktop/docs/spec/03-runtime/18-line-anchored-edit-contract.md | A:- | S:修订 D186、ADR 0069 §2、ADR 0043 §1
 19-remote-agent-control-protocol.md[SZ5M]: F:中文版 RACP 远程 agent 控制协议规范（1.0） | R:code:desktop/docs/spec/03-runtime/19-remote-agent-control-protocol.md | A:- | S:-
 20-staff-employees.md[SZ6L]: F:中文版员工子系统规范（ADR 0252，存储 schema v17） | R:code:desktop/docs/spec/03-runtime/20-staff-employees.md | A:- | S:-
-README.md[SZ2T]: F:中文版运行时核心规范目录索引 | R:code:desktop/docs/spec/03-runtime/README.md | A:- | S:-
+21-live-compact.md[SZ7M]: F:中文版 Live Compact 规范（轮末本地小切）：触发时机与三条不变式、选项默认值、候选顺序、卡片与 state.json 与设置面 | R:code:desktop/docs/spec/03-runtime/21-live-compact.md | A:- | S:机器辅助翻译页，以英文源页为准；同一能力英文叫 Live Compact 而中文叫轮末本地小切，检索要两边都试
+README.md[SZ2T]: F:中文版运行时核心规范目录索引 | R:code:desktop/docs/spec/03-runtime/README.md | A:- | S:目录表已含 21-live-compact 行，需与英文源页成对
 
 ===/<repository>/desktop/docs/zh-CN/spec/04-ux/===
 01-ui-ia.md[SZ6M]: F:中文版 UI 信息架构规范：壳层区域、目的地与工作面板划分的机器辅助翻译页 | R:code:desktop/docs/spec/04-ux/01-ui-ia.md,code:desktop/docs/scripts/check-locales.mjs | A:- | S:check-locales.mjs 强制该镜像存在且含 [英文源规格](/spec/04-ux/01-ui-ia) 链接与相同表格与代码块结构；工作面板加号入口的译文已落后英文源
@@ -1269,7 +1244,7 @@ README.md[SZ2T]: F:中文版运行时核心规范目录索引 | R:code:desktop/d
 03-permission-ux.md[SZ5S]: F:中文版权限 UX 规范：高风险本地动作可见且可中断且可预测 | R:code:desktop/docs/spec/04-ux/03-permission-ux.md | A:- | S:-
 04-builtin-commands.md[SZ5M]: F:中文版内置命令规范：命令面板与输入区斜杠菜单同源的条目 | R:code:desktop/docs/spec/04-ux/04-builtin-commands.md | A:- | S:-
 05-onboarding.md[SZ3T]: F:中文版引导规范：MVP 用行内首次运行清单 | R:code:desktop/docs/spec/04-ux/05-onboarding.md | A:- | S:-
-06-settings-ia.md[SZ6M]: F:中文版设置信息架构规范：全窗设置页与启动读取失败解耦 | R:code:desktop/docs/spec/04-ux/06-settings-ia.md | A:- | S:-
+06-settings-ia.md[SZ6M]: F:中文版设置信息架构规范：全窗设置页与启动读取失败解耦 | R:code:desktop/docs/spec/04-ux/06-settings-ia.md | A:- | S:权威在英文源页；已同步 Live Compact 卡片一节（独立可选项、默认关闭、不恢复自动压缩预算控件）
 07-ui-design-system.md[SZ6L]: F:中文版设计系统规范：视觉令牌与组件基础与布局度量 | R:code:desktop/docs/spec/04-ux/07-ui-design-system.md | A:- | S:权威在英文源页与 styles/tokens.css
 08-component-spec.md[SZ6L]: F:中文版组件规范：各界面部件的解剖与状态与可访问性 | R:code:desktop/docs/spec/04-ux/08-component-spec.md | A:- | S:篇幅最大的 UX 规范的中文镜像
 09-interaction-patterns.md[SZ6L]: F:中文版交互模式规范：焦点与键盘与悬停与拖拽与对话框 | R:code:desktop/docs/spec/04-ux/09-interaction-patterns.md | A:- | S:-
@@ -1287,7 +1262,7 @@ README.md[SZ2T]: F:中文版安全规范目录索引 | R:code:desktop/docs/spec/
 01-mvp-milestones.md[SZ5S]: F:中文版 MVP 里程碑规范：M0 到后续版本切片 | R:code:desktop/docs/spec/06-delivery/01-mvp-milestones.md | A:- | S:-
 02-acceptance-criteria.md[SZ5S]: F:中文版验收标准：M1–M4 已验收，M5 项跟踪在里程碑文档 | R:code:desktop/docs/spec/06-delivery/02-acceptance-criteria.md | A:- | S:-
 03-ai-development-workflow.md[SZ6L]: F:中文版 AI 辅助开发流程规范 | R:code:desktop/docs/spec/06-delivery/03-ai-development-workflow.md | A:- | S:英文源页与 AGENTS.md 才是权威
-04-e2e-test-plan.md[SZ6L]: F:中文版 E2E 测试计划：MVP 与增量场景目录，映射验收标准与里程碑 | R:code:desktop/docs/spec/06-delivery/04-e2e-test-plan.md | A:- | S:机器翻译镜像，以英文源页为准；场景里引用的测试文件名是 Electron 时代的历史记录，Tauri 迁移后现存套件是 apps/desktop-tauri 下的 node --test test/*.test.mjs
+04-e2e-test-plan.md[SZ6L]: F:中文版 E2E 测试计划：MVP 与增量场景目录，映射验收标准与里程碑 | R:code:desktop/docs/spec/06-delivery/04-e2e-test-plan.md | A:- | S:机器翻译镜像，以英文源页为准；场景里引用的测试文件名是 Electron 时代的历史记录，Tauri 迁移后现存套件是 node --test test/*.test.mjs
 05-change-checklist.md[SZ5M]: F:中文版变更清单：Agent 收尾前必跑的核对项 | R:code:desktop/docs/spec/06-delivery/05-change-checklist.md | A:- | S:-
 06-release-runbook.md[SZ5L]: F:中文版桌面发布手册：构建通道、4.1 版本面门禁与安装包验证门 | R:code:desktop/docs/spec/06-delivery/06-release-runbook.md,code:desktop/scripts/check-release-docs.mjs | A:- | S:机器翻译镜像，以英文源页为准；构建通道仍是 Electron 时代写法，文中 scripts/release.mjs 与 release-macos.sh 在仓库已不存在，实际门禁是 pnpm check:release-docs
 07-remote-control-rollout.md[SZ4S]: F:中文版远程 agent 控制的交付与验收规范 | R:code:desktop/docs/spec/06-delivery/07-remote-control-rollout.md | A:- | S:post-MVP 目标交付规格
@@ -1314,7 +1289,7 @@ README.md[SZ2T]: F:中文版插件规范目录索引 | R:code:desktop/docs/spec/
 
 ===/<repository>/desktop/docs/zh-CN/spec/08-meta/===
 README.md[SZ2T]: F:中文版元规范目录索引 | R:code:desktop/docs/spec/08-meta/README.md | A:- | S:-
-decisions-log.md[SZ8L]: F:中文版决策日志：按主题分组的 D 编号决定镜像页，含按日期追加的条目 | R:code:desktop/docs/spec/08-meta/decisions-log.md | A:- | S:机器翻译镜像，以英文 decisions-log 为权威；D 编号只增不删，被取代的条目仍留在原行并标注取代者（如 D004 由 D189 取代、D373 由 D374 与 D375 修订）
+decisions-log.md[SZ8L]: F:中文版决策日志：按主题分组的 D 编号决定镜像页，含按日期追加的条目 | R:code:desktop/docs/spec/08-meta/decisions-log.md | A:- | S:机器翻译镜像，以英文 decisions-log 为权威；D 编号只增不删，被取代的条目仍留在原行并标注取代者；已同步到 D423（Live Compact）
 open-questions.md[SZ3T]: F:中文版待定问题清单 | R:code:desktop/docs/spec/08-meta/open-questions.md | A:- | S:-
 
 ===/<repository>/desktop/docs/zh-CN/spec/architecture/===
@@ -1425,10 +1400,10 @@ vitest.config.ts[FG2T]: F:i18n 包单测入口配置 | R:code:desktop/packages/i
 index.ts[DL5T]: F:locale 注册表与目录工具：支持语言、默认 en、OS 标签解析与目录扁平化 | R:code:desktop/docs/spec/04-ux/02-i18n-english-first.md,code:desktop/packages/i18n/test/catalogs.test.mjs | A:resolveLocale, flattenCatalog, listedLocales, supportedLocales, catalogs, isAppLocale | S:英文目录是类型基准；nativeName 不翻译（D073）；只发布 en 与 zh-CN，所有 zh* 系统标签都解析为 zh-CN，其他语言回落 en
 
 ===/<repository>/desktop/packages/i18n/src/locales/en/===
-index.ts[DL9L]: F:英文词条目录：其他 locale 的类型基准与回退 | R:code:desktop/packages/i18n/src/index.ts | A:- | S:键被删时引入编译错误，因此不得先改其他语言
+index.ts[DL9L]: F:英文词条目录：其他 locale 的类型基准与回退，含 Live Compact 设置卡片的八个键 | R:code:desktop/packages/i18n/src/index.ts | A:- | S:键被删时引入编译错误，因此不得先改其他语言；Live Compact 的统计句必须同时带 cuts 与 tokens 与 bytes 三个插值，测试按此正则断言
 
 ===/<repository>/desktop/packages/i18n/src/locales/zh-CN/===
-index.ts[DL8L]: F:简体中文词条目录 | R:code:desktop/packages/i18n/src/locales/en/index.ts | A:- | S:键集必须与 en 一致，类型受 EnglishCatalog 约束
+index.ts[DL8L]: F:简体中文词条目录 | R:code:desktop/packages/i18n/src/locales/en/index.ts | A:- | S:键集必须与 en 一致，类型受 EnglishCatalog 约束；Live Compact 几个键的插值顺序必须与英文一致，中文界面把该能力叫轮末本地小切
 
 ===/<repository>/desktop/packages/i18n/test/===
 catalogs.test.mjs[TL6M]: F:目录测试：键集与插值变量一致、思考等级不入目录、locale 解析与若干文案定值 | R:code:desktop/packages/i18n/src/index.ts | A:- | S:只把各 locale 与 en 对齐，盖不住组件用了却无人定义的键；多条断言写死了具体文案（如 settings.nav 标签、reviewChangeShow），改文案要同步本文件
@@ -1485,7 +1460,7 @@ message-stream.ts[DC5S]: F:流式消息更新：delta 应用、线上瘦身与�
 model-catalog.ts[DC6M]: F:模型配置面词汇：线 API 风格、npm 适配器映射、能力与格式化助手 | R:code:desktop/packages/shared/src/types/models.ts | A:- | S:端点自身才是服务哪些模型的权威，models.dev 只做丰富
 model-config-import.ts[DC8L]: F:从本地 agent 存储解析模型与 Provider 配置，密钥只留在草稿上 | R:code:desktop/packages/shared/src/model-catalog.ts | A:- | S:仅显式导入；D007 仍禁止自动导入 ~/.pi
 network-proxy.ts[DC6M]: F:出网代理设置模式与校验：system/direct/custom | R:code:desktop/packages/shared/src/index.ts | A:- | S:真正应用到 Chromium/进程环境/undici 归各自拥有者（ADR 0177）
-protocol.ts[DC6M]: F:协议与 schema 版本号、应用身份与版本常量 | R:code:desktop/packages/shared/src/index.ts | A:- | S:APP_ID 故意独立，以便与上游 PI-Desktop 并存安装（NSIS 会互相关掉）
+protocol.ts[DC6M]: F:协议与 schema 版本号、应用身份与版本常量，以及 IPC 通道名表（含 pi-desktop/liveCompact/stats） | R:code:desktop/packages/shared/src/index.ts | A:- | S:APP_ID 故意独立，以便与上游 PI-Desktop 并存安装（NSIS 会互相关掉）；新增通道名要同时加进 router.rs 与 api.ts
 provider-presets.ts[DC6M]: F:一类 Provider 预设的 id 与连接默认值（含 OpenCode Go） | R:code:desktop/packages/shared/src/model-catalog.ts | A:- | S:vendorKey 对应 models.dev 的 provider 键
 provider-retry.ts[DC2T]: F:共享的 Provider 自动重试预算（10 次） | R:code:desktop/packages/shared/src/index.ts | A:- | S:runtime 与渲染层状态共用同一个值
 public-network.ts[DC6M]: F:公网地址判定：纯语法级策略，供渲染层与 main 请求守卫共用 | R:code:desktop/packages/shared/src/network-proxy.ts | A:- | S:发起请求的一方必须另把 DNS 钉到自己校验过的地址
@@ -1520,7 +1495,7 @@ plugins.ts[DC6M]: F:插件域类型：摘要、更新信息、市场来源与可
 providers.ts[DC5S]: F:Provider 公开形状与 OAUTH 认证类型 | R:code:desktop/packages/shared/src/types/models.ts | A:- | S:-
 remotechannel.ts[DC5S]: F:远程控制频道（飞书）的设置与存活状态，不传消息体 | R:code:desktop/packages/shared/src/index.ts | A:- | S:频道跑独立的 pigo im serve 进程，消息不经过渲染层
 sessions.ts[DC5S]: F:会话域类型：摘要、上下文压缩设置与标记 | R:code:desktop/packages/shared/src/types/models.ts | A:- | S:-
-settings.ts[DC3T]: F:AppSettings 类型聚合：外观、语言、输入、代理、市场源与关闭行为 | R:code:desktop/packages/shared/src/types/permissions.ts,code:desktop/packages/shared/src/network-proxy.ts | A:AppSettings, ThemePreference, CloseBehavior, LinkOpenTarget, ContextUsageDisplay | S:fontSize 已弃用（迁入 fontScale）；contextCompaction 不再读取
+settings.ts[DC3T]: F:AppSettings 类型聚合：外观、语言、输入、代理、市场源、关闭行为与可选的 Live Compact | R:code:desktop/packages/shared/src/types/permissions.ts,code:desktop/packages/shared/src/network-proxy.ts | A:AppSettings,ThemePreference,CloseBehavior,LinkOpenTarget,ContextUsageDisplay,LiveCompactSettings | S:fontSize 已弃用（迁入 fontScale）；contextCompaction 不再读取
 stocks.ts[DC5S]: F:选股神器域类型：A 股情绪与评分与行动提醒的载荷 | R:code:desktop/docs/选股神器-使用手册.md | A:- | S:引擎只返回结构化事实与机器键，人读句子全在渲染层组
 workpanel.ts[DC3T]: F:工作面板域类型：diff 与浏览器与文件与插件视图 | R:code:desktop/packages/shared/src/types.ts | A:- | S:-
 workspace.ts[DC5S]: F:工作区域类型：应用通知与项目记忆引用 | R:code:desktop/packages/shared/src/types/filesystem.ts | A:- | S:通知仅 task.completed / task.failed 两种
@@ -1580,19 +1555,21 @@ jsonrpc.go[DP6M]: F:壳层与 sidecar 间的 NDJSON JSON-RPC 2.0 传输 | R:code
 
 ===/<repository>/desktop/sidecar/internal/protocol/===
 events.go[DP6M]: F:agent.event 通知的信封形状（会话/回合/父工具调用/子 agent 名） | R:code:desktop/packages/shared/src/types/agent.ts | A:- | S:子 agent 事件带 ParentToolCallID 与 AgentName（ADR 0062）
-protocol.go[DP8L]: F:已冻结的方法名与载荷形状：入站与出站全表 | R:code:desktop/packages/shared/src/protocol.ts | A:- | S:线契约必须与 Node sidecar 和 pi-go sidecar 可互换
+protocol.go[DP8L]: F:已冻结的方法名与载荷形状：入站与出站全表，含 PromptParams 的 scratchDir 与 liveCompact 指针字段 | R:code:desktop/packages/shared/src/protocol.ts | A:- | S:线契约必须与 Node sidecar 和 pi-go sidecar 可互换；指针字段表示未设置由 Go 侧默认，不能当零值；liveCompact 与 MessageUsage 的字段名跟 TS 侧对等
 
 ===/<repository>/desktop/sidecar/internal/runtime/===
 asktool.go[DR6M]: F:sidecar 局部交互提问工具：挂起回合并发 asktool_request | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:不属 host-core 工具目录；等渲染层 asktool.resolve 才继续
 btw.go[DR6M]: F:/btw 旁路问答：基于主转录只读快照，不建 Session | R:code:desktop/sidecar/internal/runtime/runtime.go | A:- | S:事件带 EventScopeSide，壳层不得落盘也不得驱动回合生命周期
-compaction.go[DR8L]: F:自动压缩：阈值由 RunConfig 给，结果经 OnCompaction 持久化为检查点 | R:code:desktop/crates/host-core/src/transcripts.rs | A:- | S:compactionRecord 镜像 host-core 的 CompactionRecord，保留尾必须输出
+compaction.go[DR8L]: F:自动压缩：阈值由 RunConfig 给，结果经 OnCompaction 持久化为检查点，并在重放 Live Compact 卡片后再比签名 | R:code:desktop/crates/host-core/src/transcripts.rs,code:internal/livecompact/state.go | A:- | S:compactionRecord 镜像 host-core 的 CompactionRecord，保留尾必须输出；persistCompaction 先把 edit 表按哈希重放到 host 重建的消息上再比较签名，否则带卡片的上下文会被当成宿主改写而回滚；检查点持久化成功后才 prune
 crush.go[DR3T]: F:确定性压缩：工具结果入库前只去无意义冗余 | R:code:desktop/sidecar/internal/runtime/compaction.go | A:- | S:仅当省出至少 crushMinSavingsPercent 才采用；不概括不丢内容
 dream.go[DR6M]: F:/dream 记忆整并：进程内运行，互斥闩保证单飞行 | R:code:desktop/sidecar/internal/runtime/memory.go | A:- | S:不碰存活 Session 的 AgentContext，靠 dream 自己的盘上锁串行化
 emergency.go[DR6M]: F:应急裁剪：provider 判定请求过大时的最后防线 | R:code:desktop/sidecar/internal/runtime/compaction.go | A:- | S:不删消息也不动工具入参/图片/thinking，以保持调用-结果配对
 errors.go[DR6M]: F:Provider 错误分类表，与桌面端 agent-errors 镜像 | R:code:desktop/packages/agent-runtime/src/agent-errors.ts | A:- | S:code 是冻结线契约，渲染层据此决定是否展示重试
 events.go[DR8L]: F:eventMapper：把 pigo 循环事件归一为桌面 agent 事件 | R:code:desktop/sidecar/internal/protocol/events.go | A:- | S:一个 mapper 服务一个回合；无 start 事件的网关需自己合成助手行且不继承旧 id
-history.go[DR8L]: F:提示前从 host 恢复历史与当前压缩检查点 | R:code:desktop/sidecar/internal/runtime/session.go | A:- | S:historyRefreshTimeout 限定预检，避免慢 host 无限阻塞准入
+history.go[DR8L]: F:提示前从 host 恢复历史与当前压缩检查点，并把 Live Compact 的 edit 表重放到快照上 | R:code:desktop/sidecar/internal/runtime/session.go,code:desktop/sidecar/internal/runtime/live_compact.go | A:- | S:historyRefreshTimeout 限定预检，避免慢 host 无限阻塞准入；Replay 必须在比较消息签名之前执行，否则带卡片的实时上下文像被宿主改写而回滚成原文
 id.go[DR1T]: F:会话/消息 id 生成（crypto/rand + 时间） | R:code:desktop/sidecar/internal/runtime/history.go | A:- | S:-
+live_compact.go[DR8L]: F:一个会话的 Live Compact 持久 edit 表：解析 scratch 目录、合并 params 选项、把备份接到 spill 的存储、重放与还原与剪枝 | R:code:desktop/sidecar/internal/runtime/session.go,code:internal/livecompact/state.go | A:newLiveCompactRuntime,resolveLiveCompactScratchDir | S:没有可用 scratch 目录时整条能力禁用（params.ScratchDir 优先，PI_DESKTOP_DATA_DIR 只是兼容回落）；state 损坏不致命，从原文重开；切到关时靠内存里的 originals 还原而不必读备份，还原失败才回退重建 runtime
+live_compact_tool.go[DR6M]: F:LiveCompactRecall 只读工具：按 toolCallId 取回被卡片替换的旧工具结果，支持 offset 与 limit 与 pattern 过滤 | R:code:desktop/sidecar/internal/runtime/live_compact.go,code:internal/livecompact/state.go | A:LiveCompactRecallToolName | S:只在 enabled 与 recallTool 同时为真时注册；limit 默认 8000 上限 20000，pattern 最多 100 行命中；备份路径必须落在会话 scratch 的 tool-output 目录内并比较路径分隔边界；只读不写
 localtools.go[DR5S]: F:BrowserPreview：在工作区内置浏览器预览里打开 HTML 文件 | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:sidecar 局部工具；调试服务开不了就回落系统浏览器
 memory.go[DR3T]: F:/memory 只读报告：记忆库存状态与各范围条目数 | R:code:desktop/sidecar/internal/runtime/dream.go | A:- | S:不带上下文窗口与检查点信息，那些渲染层自己持有
 mode.go[DR6M]: F:Plan/Goal 四个转换工具：进入无参、提交带完整快照 | R:code:desktop/sidecar/internal/runtime/runtime.go | A:- | S:工具名与 proposal kind 的映射集中在此
@@ -1600,10 +1577,10 @@ oneshot.go[DR6M]: F:composer 提示词增强与自动会话标题的单次调用
 prompt.go[DR5S]: F:从壳层参数拼会话系统提示，每块确定性 | R:code:desktop/packages/agent-runtime/src/project-instructions.ts | A:- | S:故意不用 pigo 的 BuildSystemPrompt，否则会重复指令链并泄露机器信息
 provider.go[DR5S]: F:把桌面 provider 行变成 pigo 的 provider 与 model | R:code:desktop/sidecar/internal/runtime/session.go | A:- | S:行指向任意端点，故用通用 OpenAI/Anthropic/Responses 驱动而非具名注册表
 retry.go[DR5S]: F:Provider 重试策略与流包装器 | R:code:desktop/sidecar/internal/runtime/errors.go | A:- | S:已开始流式后失败即终态，重放已消耗 delta 会弄坏追加式渲染
-runtime.go[DR8M]: F:runtime 包入口：一个桌面会话对应一个 pigo agent 会话 | R:code:desktop/sidecar/internal/runtime/session.go | A:- | S:持久化与工具执行与权限均归 host-core，本包只跑循环并报事件
-session.go[DR9L]: F:Session：一个对话的 agent 循环、流式事件与宿主交互 | R:code:desktop/sidecar/internal/runtime/runtime.go | A:- | S:OAuth 取短期令牌绑定 (sessionId, providerId)，永不返回 refresh token
+runtime.go[DR8M]: F:runtime 包入口：一个桌面会话对应一个 pigo agent 会话，并在复用已有运行时时先还原 Live Compact 卡片 | R:code:desktop/sidecar/internal/runtime/session.go,code:desktop/sidecar/internal/runtime/live_compact.go | A:- | S:持久化与工具执行与权限均归 host-core，本包只跑循环并报事件；RuntimeFor 先调 RestoreLiveCompact 再 UpdateParams，还原失败就丢弃并从宿主转录重建
+session.go[DR9L]: F:Session：一个对话的 agent 循环、流式事件与宿主交互，并持有 Live Compact 的运行时与召回工具注册 | R:code:desktop/sidecar/internal/runtime/runtime.go,code:desktop/sidecar/internal/runtime/live_compact.go | A:- | S:OAuth 取短期令牌绑定 (sessionId, providerId)，永不返回 refresh token；召回调工具在会话构造时注册，切换它要靠 Matches 重建运行时；每条 prompt 都把 edit 表重放到 history 上
 skill.go[DR4S]: F:Skill 工具：按需加载桌面已解析好的技能文档 | R:code:desktop/packages/agent-runtime/src/plugin-skills.ts | A:- | S:正文长度有上限，避免病态文档淹上下文
-spill.go[DR3T]: F:超大工具结果落盘而非截断 | R:code:desktop/sidecar/internal/runtime/tools.go | A:- | S:目录镜像 host 的 scratch/<sessionId>/tool-output
+spill.go[DR3T]: F:超大工具结果落盘而非截断，并供 Live Compact 当备份存储 | R:code:desktop/sidecar/internal/runtime/tools.go | A:storeToolOutputText | S:目录镜像 host 的 scratch/<sessionId>/tool-output，按内容寻址
 subagent.go[DR9L]: F:Task 系委派工具：独立 AgentContext 与提示与工具集 | R:code:desktop/packages/agent-runtime/src/subagent-definitions.ts | A:- | S:未被读的报告由空闲后恢复提示送达，故子 agent 不会静默结束父回合
 subagent_events.go[DR6M]: F:子 agent 实时行投影，归因到派它的 Task 调用 | R:code:desktop/sidecar/internal/runtime/events.go | A:- | S:mapper 与 eventMapper 独立：不得动会话活动与待办工具计数
 tools.go[DR6M]: F:工具目录拉取与按模式组装 host/plugin/局部工具 | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:hostToolNamesByMode 把模式边界显式化，目录本体归 host-core
@@ -2089,7 +2066,7 @@ clipboard.go[DP2T]: F:剪贴板写入：按平台命令探测并调用，不引 
 compact.go[DP4S]: F:压缩主流程：定切点、提文件操作、生成摘要、返回记录 | R:code:internal/compaction/cutpoint.go,code:internal/compaction/summary.go | A:- | S:-
 cutpoint.go[DP3T]: F:压缩切点结果（适配 pigo 的扁平消息列表） | R:code:internal/compaction/compact.go | A:- | S:镜像 pi 的 CutPointResult
 summary.go[DP6M]: F:摘要生成：结构化提示、对话序列化、文件操作提取与驱动 provider 流 | R:code:internal/compaction/compact.go | A:- | S:-
-tokens.go[DP6M]: F:上下文窗口 token 会计与何时必须压缩的判定 | R:code:internal/compaction/compact.go | A:- | S:镜像 pi 的 harness/compaction/compaction.ts
+tokens.go[DP6M]: F:上下文窗口 token 会计与何时必须压缩的判定，含加权 rune 估算器 weighted-rune-v1 与前缀后缀 rune 限额 | R:code:internal/compaction/compact.go,code:internal/livecompact/card.go | A:EstimatorVersion,EstimateTextTokens,RuneLimitForPrefix | S:加权口径是 ASCII 权 1、CJK 与假名与谚文权 6、其他非 ASCII 权 2，统一除以 4 向上取整；改成加权后中文会话比旧的字节除 4 大约多算一倍，自动压缩更早触发，这是有意修正
 
 ===/<repository>/internal/contractspec/===
 contractspec.go[DP2T]: F:加载 contracts/ 下的跨面契约夹具（仅测试用） | R:code:contracts | A:- | S:打包后的二进制在仓外没有 contracts/ 目录
@@ -2348,4 +2325,36 @@ spec-pigo-hooks.md[SZ6M]: F:SPEC：pigo Hooks 钩子系统 | R:code:internal/hoo
 spec-remote-control.md[SZ7L]: F:SPEC：手机端远程控制 CLI 会话 | R:code:internal/remotecontrol/server.go | A:- | S:§3.2 定义默认配置值
 spec-subagent-orchestration.md[SZ6M]: F:SPEC：通用 Subagent 编排与实时状态 | R:code:internal/runtime/subagent.go | A:- | S:-
 spec-tui-agent.md[SZ6M]: F:SPEC：基于 Bubble Tea v2 的全屏 TUI 交互界面 | R:code:internal/cli/tui/model.go,code:internal/cli/tui/bridge.go | A:- | S:复用 StartRun+DrainStream，不重写循环；--no-tui 与非 TTY 仍走行式 REPL
+
+===/<repository>/book-pigo-desktop/===
+README.md[SZ6T]: F:说明《pigo-desktop 架构与实现》书稿的目录结构、依赖与构建方式与写作约定并指向全书大纲 | R:code:book-pigo-desktop/build_pdf.sh,code:book-pigo-desktop/appendix.md | A:bash book-pigo-desktop/build_pdf.sh | S:书稿事实来源以仓库根 AOCI 认知索引为准绳并逐条对照源码；源文件进 PDF 产物出不入版本管理；缺 pandoc 或 TeX 工具链时可改用 Chrome headless 打印方案
+afterword.md[SZ5T]: F:收拢全书四条贯穿的设计取舍与「把每一次事故变成一道断言」的纪律，并给出延伸阅读方向 | R:code:book-pigo-desktop/appendix.md,code:book-pigo-desktop/chapter11.md | A:- | S:-
+appendix.md[SZ8T]: F:以速查表与名词解释汇总命令行与目录与环境变量与全书关键术语 | R:code:book-pigo-desktop/chapter1.md,code:book-pigo-desktop/chapter11.md | A:- | S:图片资源一节的「复制自姊妹篇 book/images」在 book 目录改名为 book-pigo-desktop 后已失效，引用前须核对；aoci 与 pigo 子命令以当前实现为准
+build_pdf.sh[OV7M]: F:把 book-pigo-desktop 下的 Markdown 经 pandoc 与三个 Lua 过滤器构建成 ElegantBook 单份 PDF，含引擎探测与 SVG 预转 | R:code:book-pigo-desktop/README.md,code:book-pigo-desktop/appendix.md | A:bash book-pigo-desktop/build_pdf.sh | S:输入按 CANDIDATES 固定顺序收集且缺文件自动跳过，改章节顺序只能改这里；tectonic 需外部 biber 并走两段构建加 biber 兼容壳，无 tectonic 时逐个 smoke-test 候选 xelatex 跳过损坏引擎
+chapter1.md[SZ6T]: F:拆解仓库边界：一个仓库两种许可与根目录与 desktop 版图，并点出 desktop 不能独立构建的红线与新增认知层 | R:code:book-pigo-desktop/chapter2.md,code:book-pigo-desktop/appendix.md | A:- | S:许可边界只到 desktop（LGPL）而仓库根为 MIT；不能独立构建的两条理由是 include_str! 上溯四级引用契约夹具与 sidecar 的 go.mod replace 指向 ../..；章内目录表仍写 book/ 而实际目录已改名 book-pigo-desktop
+chapter10.md[SZ6T]: F:讲 Agent 如何被飞书与微信通道与 RACP 与 Webhook 与可嵌入 Web 前端调用，并归纳各通道复用的内核部分 | R:code:book-pigo-desktop/chapter2.md,code:book-pigo-desktop/chapter11.md | A:- | S:各通道复用同一套内核循环而不重写 Agent；回环控制端点刻意排除建项目与改设置与装插件与触碰凭证；Webhook 触发的 review 会话只允许 read 与 grep 与 find 三个只读工具
+chapter11.md[SZ6T]: F:讲 AOCI 认知索引的三层分离与格式治理与 MCP 接入，以及 CI 矩阵与多平台发布与 Windows 构建护栏 | R:code:book-pigo-desktop/README.md,code:book-pigo-desktop/chapter10.md | A:- | S:改完代码的正规维护方式是 aoci_maintain 增量更新而不是重新 scan（scan 拒绝覆盖已有基线）；aoci MCP 记录必须保持项目级否则所有项目串用同一仓库；AOCI-CODE 是 source-available 只做外部二进制接入不打包不分发
+chapter2.md[SZ6T]: F:拆桌面端四进程模型与 boot.rs 的启动序列，以及 JSON-RPC 客户端的超时重试与崩溃监护与单一实例假设 | R:code:book-pigo-desktop/chapter1.md,code:book-pigo-desktop/chapter3.md | A:- | S:桌面端内部不存在同能力双实现，sidecar 的读写编辑与搜索只是 host-core 工具目录的代理；PROTOCOL_VERSION 错配即拒绝握手；Node 插件宿主缺失时壳照常工作只是执行回 PLUGIN_NOT_LOADED
+chapter3.md[SZ6T]: F:拆跨端契约层的五份 JSON 夹具与权威方向与差异声明纪律，以及生成器边界与 test-only 加载规则 | R:code:book-pigo-desktop/chapter2.md,code:book-pigo-desktop/chapter1.md | A:UPDATE_CONTRACTS=1 cargo test -p host-core contract | S:权威方向不一刀切（工具与预算以 host 为准，技能限额以 CLI 的 agentskills.io 规则为准）；host 与 cli 不一致的字段必须带 difference 指向 decisions-log；生成器只重写 properties 与 required 与 budgets 的 host 值，cliExtras 与 difference 等手工键必须原样保留
+chapter4.md[SZ7T]: F:拆 agentcore 类型契约与两层循环，并说明 CLI 与 sidecar 共用同一循环而事件由 eventMapper 归一 | R:code:book-pigo-desktop/chapter5.md,code:book-pigo-desktop/chapter6.md | A:- | S:失败被折叠成 stopReason 为 error 或 aborted 的终态 assistant 消息而不抛异常；所有终止路径汇于唯一出口 finish()；文中「14 种事件」是 pi 的 10 种加 pigo 新增四种
+chapter5.md[SZ7T]: F:拆 Provider 层：统一接口下的多协议驱动与双失败模型，以及 models.dev 目录与凭证引用与每请求解析令牌 | R:code:book-pigo-desktop/chapter4.md,code:book-pigo-desktop/chapter6.md | A:- | S:Responses API 的协议标识是 openai/resp_api 且必须显式 --base-url；桌面 models.dev 目录读随包快照且刷新从不写回包内资源；sidecar 只拿短期 access token
+chapter6.md[SZ7T]: F:拆工具系统与三道锁：项目信任闸门、工具级准入与输出预算，以及计划审批状态机与桌面特有的在途配额 | R:code:book-pigo-desktop/chapter3.md,code:book-pigo-desktop/chapter7.md | A:- | S:host-core 的 Edit 是 path 加 tag 加 ops 的 hashline 行寻址，与 CLI 的 old_string 语义不同，是已声明的产品面差异；CLI 没有 plan 模式只有 goal 循环；闸门挂在 BeforeToolCall
+chapter7.md[SZ7T]: F:拆会话与压缩：两套会话模型的归属、上下文压缩的阈值与切点，以及持久记忆与 /dream 的边界 | R:code:book-pigo-desktop/chapter6.md,code:book-pigo-desktop/chapter8.md | A:- | S:桌面端不注入 pigo memory，记忆根只在 /memory 计数时打开；两套会话不互通只有单向导入（importer.rs 视 ~/.pigo/sessions 为来源 pi）；压缩阈值推导已收进 SettingsForWindow 单一实现
+chapter8.md[SZ7T]: F:拆渲染层：单通道与信封、单一 store 与切片、事件扇出，以及英文为权威源的 i18n 纪律 | R:code:book-pigo-desktop/chapter2.md,code:book-pigo-desktop/chapter9.md | A:- | S:pi_desktop_invoke 一律 resolve 绝不 reject；斜杠菜单重名优先级是内置别名高于项目模板高于用户模板高于插件命令，skills 最后；英文词条删键会让其他语言类型检查报错
+chapter9.md[SZ7T]: F:拆四层扩展机制（Skills 与 Plugins 与 MCP 与子代理）与 Hooks 的九个生命周期事件点，并标出两种形态各自闭环 | R:code:book-pigo-desktop/chapter6.md,code:book-pigo-desktop/chapter10.md | A:- | S:skill 名称与描述 host 按字符、CLI 按字节计数且权威在 CLI 的 agentskills.io 规则；循环不依赖 hooks，dispatcher 为 nil 时零成本；MCP 工具名 mcp_服务器_工具两侧一致
+cover.tex[SZ3T]: F:定义《pigo-desktop 架构与实现》的封面标题页版式：cyan 主题纯排版且无外部图片 | R:code:book-pigo-desktop/preamble.tex | A:- | S:日期用 \number\year 与 \number\month 取构建环境而不写死
+crossref.lua[SZ5S]: F:pandoc 过滤器：为一级标题与图 N-M 生成 LaTeX 锚点，并把正文里的图 N-M 与第 N 章转成可点击的 crossreflink | R:code:book-pigo-desktop/preamble.tex,code:book-pigo-desktop/build_pdf.sh | A:- | S:文档类自己会打印自动图号，故手写的图 N-M 只用于建锚点与链接、显示时从 caption 剔除；它不管理 LaTeX 计数器；首行注释里的书名《庖丁解牛 pigo》是旧称
+experiment_box.lua[SZ5T]: F:pandoc 过滤器：把「实验 N-M」标题或 class=experiment 的围栏 Div 包进 experimentbox 边框盒子 | R:code:book-pigo-desktop/preamble.tex,code:book-pigo-desktop/build_pdf.sh | A:- | S:只发 RawBlock 开关，样式全部定义在 preamble.tex；标题式实验会被插入 unnumbered 类以免进入自动编号
+introduction.md[SZ6T]: F:引言：提出「一个仓库两种形态」的定位，说明与姊妹篇的分工与事实准绳与五条全局不变量以及读法 | R:code:book-pigo-desktop/reading-guide.md,code:book-pigo-desktop/chapter1.md | A:- | S:引言与导读均标 unnumbered，正文标题不手写编号；文中「1891 条代码对象」是建索引时的数字，引用前须按当前索引复核
+outline.md[SZ5S]: F:全书大纲：内容速览表与各章详解，逐章列出要点与对应源码包 | R:code:book-pigo-desktop/README.md,code:book-pigo-desktop/build_pdf.sh | A:- | S:第 1 章详解仍写根层目录含 book（目录已改名 book-pigo-desktop）；新增或调整章节时本文件与 README 大纲表与 build_pdf.sh 的 CANDIDATES 三处要一起改
+preamble.tex[SZ4T]: F:ElegantBook cyan 主题定制：中文字体回退、Unicode 字形回退、代码框、crossreflink 与 experimentbox 环境 | R:code:book-pigo-desktop/build_pdf.sh,code:book-pigo-desktop/experiment_box.lua | A:- | S:字体链按 Songti SC 与 macOS 字体文件路径与 Noto CJK 逐级 IfFontExistsTF 降级；tectonic 无法靠 fontconfig 解析 CJK 名，必须走 Path 与 Extension 形式
+reading-guide.md[SZ6T]: F:导读：用一条命令在终端与桌面各走六个交接点，标出每站由哪个包处理与交棒去向，并给出全书坐标表 | R:code:book-pigo-desktop/chapter1.md,code:book-pigo-desktop/chapter8.md | A:- | S:本篇标 unnumbered；各章开头的「主线坐标」注记引用这里的站点编号，站点调整需连带更新各章
+reference.bib[SZ2T]: F:空参考文献库（仅注释），只为满足 ElegantBook 硬编码的 addbibresource，让 biber 正常产出空 bbl | R:code:book-pigo-desktop/preamble.tex | A:- | S:不能删：缺此文件 biber 直接报错中断整条构建管线
+svg2pdf.lua[SZ6T]: F:pandoc 过滤器：LaTeX 输出时把 .svg 图引用改写成 rsvg 预生成的同名 .pdf，图缺失时降级为占位框 | R:code:book-pigo-desktop/build_pdf.sh | A:- | S:只在 latex 与 beamer 输出且同名 .pdf 确实存在时才改写，其他格式保留 svg；图缺失时渲染占位框而不让 includesvg 硬失败
+
+===/<repository>/internal/livecompact/===
+card.go[DP6S]: F:确定性卡片渲染：把一条旧工具结果的头部与尾部按 token 预算截出并拼成卡片文案，以及卡片前缀判定与文本块拼接 | R:code:internal/compaction/tokens.go,code:internal/livecompact/select.go | A:RenderCard,IsCard,CardPrefix | S:卡片是原始文本的纯函数，同样原文必须产出同样字节以保住切点前缀；预算按 token 而非字符，故 CJK 与 ASCII 卡片代价接近；非文本块（图片）留在卡片文本之前
+options.go[DP7S]: F:Live Compact 的规则常量与默认值推导：按上下文窗口算出起始线与压力线并夹住二者关系，以及备份与隐藏路径开关 | R:code:internal/livecompact/select.go,code:internal/compaction/tokens.go | A:DefaultOptions,Options,BackupStore | S:压力线必须严格高于起始线；窗口极小时把保护释放成起始线加一而不是与起始线相等（显式禁用当前任务护栏）；本包不碰文件系统，备份由调用方以 BackupStore 注入
+select.go[DP8M]: F:候选选择与替换：按卡住的下界与最近若干轮与当前任务护栏筛出可切的工具结果，先备份再渲染最终卡片，最旧优先 | R:code:internal/livecompact/card.go,code:internal/livecompact/state.go,code:internal/livecompact/options.go | A:Select,Apply | S:切点是最后一张卡片的下界，只允许切它右侧；候选按 index 升序切，降序会把老结果永久搁浅；已有卡片与两侧 spill 占位符与错误结果与本轮未读 id 一律不切；备份失败时 RequireBackup 为真则跳过该次切
+state.go[DP8M]: F:持久 edit 表：state.json 的加载与原子保存与按 toolCallId 合并，双哈希校验的重放与估算器重算与还原与剪枝 | R:code:internal/livecompact/select.go,code:internal/livecompact/card.go | A:Load,Save,Replay,RestoreCards,Prune,ReconcileEstimates | S:Load 拒绝 sessionId 不符或 schemaVersion 不支持的整份状态；Replay 同时校验 cardHash 与 originalHash，任一不过就丢弃该条并退回原文；stats 永远从 cuts 重算且备份字节按路径去重；估算器版本变化只重算 token 字段不丢卡片；原子写为 temp 加 rename，目录 0700 文件 0600
 
