@@ -126,21 +126,21 @@ control_server.rs[ES7L]: F:面向外部驱动（pigo im serve）的回环控制�
 desktop_control.rs[EE7L]: F:插件到已审阅 desktop-control 目录的网关：复用渲染层同一套 Tauri 通道路由，为 dangerous 操作追加插件确认与原生对话框两道回答 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs | A:- | S:插件无法改写操作标签：对话框只显示目录 id、目录描述与有界参数预览
 envelope.rs[CG5T]: F:定义 pi_desktop_invoke 一律 resolve 的 Result 信封与错误码，并把后端 RPC 失败映射成渲染层契约错误 | R:code:desktop/apps/desktop-tauri/src-tauri/src/rpc.rs | A:ok,err,not_implemented | S:处理器失败绝不能 reject promise：远程错误保留后端 errorCode，传输失败变为 HOST_UNAVAILABLE 或 AGENT_UNAVAILABLE 供重连
 events.rs[MM7L]: F:后端通知分发与事件扇出：sidecar 的 agent.event 转渲染层转录并落盘，host 的 permissions.request 转审批提示，plugins.execute 交 Node 插件运行时，其余作为 host.notification 转发 | R:code:desktop/apps/desktop-tauri/src-tauri/src/proxy.rs,code:desktop/apps/desktop-tauri/src-tauri/src/mcp.rs | A:dispatch | S:plugins.execute 同时覆盖 plugin_* 与 mcp_* 两个命名空间，权限与风险策略已由 host-core 判过
-extension_import.rs[IE6L]: F:把 pi CLI 的 extension 或 skill 包导入为本地开发插件：复制到数据目录 plugins/imported 下并生成只声明已发现贡献的 manifest，依赖安装单独进行 | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugins.rs | A:import | S:导入显式且本地：不扫 ~/.pi、不跑生命周期脚本、凭证文件不随拷贝走；入口上限 8、skills 上限 32、安装超时 300 秒
+extension_import.rs[IE6L]: F:把 pi CLI 的 extension 或 skill 包导入为本地开发插件：复制到数据目录 plugins/imported 下并生成只声明已发现贡献的 manifest，依赖安装单独进行 | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugins.rs | A:import, install_dependencies | S:导入显式且本地：不扫 ~/.pi、不跑生命周期脚本、凭证文件不随拷贝走；入口上限 8、skills 上限 32、安装超时 300 秒；npm 子进程必须带 CREATE_NO_WINDOW，否则从 GUI 父进程弹出可见控制台
 fsops.rs[RD6L]: F:只读的工作区文件面板：用户主动浏览被限在工作区根与 scratch 与附件根内，并遵守默认忽略子集与文本及图片字节上限 | R:code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs | A:- | S:文本预览上限 512KiB、图片 5MiB，@ 菜单索引总量 16000 条且由逻辑项目的所有根共享；默认忽略 .git 与 node_modules 与 target 等目录名
-git_clone.rs[IN7M]: F:project/clone 通道：把远端仓库克隆到用户选的目录，在特权侧重做 URL 校验并且 git 不经过 shell 也不弹终端提示 | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:clone | S:渲染层不被信任，校验必须在这里重做；仓库名只接受公开主机且 URL 不得带凭证，超时 600 秒避免挂死的传输占住 invoke
+git_clone.rs[IN7M]: F:project/clone 通道：把远端仓库克隆到用户选的目录，在特权侧重做 URL 校验并且 git 不经过 shell 也不弹终端提示 | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:clone | S:渲染层不被信任，校验必须在这里重做；仓库名只接受公开主机且 URL 不得带凭证，超时 600 秒避免挂死的传输占住 invoke；git 子进程必须带 CREATE_NO_WINDOW
 importer.rs[ID7L]: F:从本地 agent 存储（Claude Code、Codex、OpenCode、Pi）导入会话：扫描是显式动作且只回公开候选，运行阶段再把缓存文件转成 host 会话 | R:code:desktop/apps/desktop-tauri/src-tauri/src/importer_opencode_sqlite.rs,code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:- | S:转录被归一化为 user 与 assistant 文本行，工具与系统行没有调用元数据就无法落库；消息上限 10000 条、标题上限 80 字符
 importer_opencode_sqlite.rs[ID6L]: F:读取把存储放在 SQLite 而非 storage 会话 JSON 树的 OpenCode 会话：表结构从数据库发现而不硬编码，看不懂的会话由调用方跳过 | R:code:desktop/apps/desktop-tauri/src-tauri/src/importer.rs | A:- | S:活文件连 WAL 旁车一起复制后才打开，运行中的 OpenCode 看不到写入、本进程也不占它存储的锁
 launch.rs[AB8L]: F:agent 运行期启动：选定 provider 与模型、解析 API 密钥、加载项目指令，装配 agent.prompt 的 sidecarParams 与插件与子代理目录，并把 settings 的 liveCompact 透传给 sidecar | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs,code:desktop/apps/desktop-tauri/src-tauri/src/models.rs | A:launch,effective_api_style | S:线协议按模型绑定覆盖 provider 全局格式（OAuth 目录会混 OpenAI 与 Anthropic 模型）；OAuth 行在这里只解析短期 access token 而不给 refresh token；liveCompact 每次 prompt 都带上，所以开关在下一个 prompt 才生效
 live_compact.rs[IO7S]: F:只读聚合 Live Compact 统计：扫描数据目录各会话的 live-compact/state.json，累加 cuts 与 savedTokens 与 backupBytes 并取最新 lastCutAt | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/main.rs | A:stats | S:最多扫 1000 个 scratch 目录；只读 state.json 的 stats 块，从不打开备份文件；损坏或外来的 state 文件跳过而不报错；统计块缺失时用 cuts 数组长度兜底
 main.rs[ER8M]: F:Tauri 壳入口：初始化日志与数据目录、建两个后端客户端与通知通道、装配插件与 MCP 运行时、注册窗口与托盘、开控制端点与远程通道监护 | R:code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs,code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/events.rs,code:desktop/apps/desktop-tauri/src-tauri/src/remote_channel.rs,code:desktop/apps/desktop-tauri/src-tauri/src/control_server.rs,code:desktop/apps/desktop-tauri/src-tauri/src/live_compact.rs | A:main | S:通知通道必须先于两个后端客户端存在：读取任务从第一行起就在往里推消息；host 客户端启动时剥掉 HTTP_PROXY 等代理变量而 sidecar 不剥；进程退出前必须 shutdown 远程通道
 market.rs[IE7L]: F:桌面独占的 MCP 与 Skill 市场通道：只读 HTTP，要求源 URL 为公开 HTTPS、逐跳重验重定向并限制响应大小，单个源失败不影响其余结果 | R:code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:- | S:失败源的 id 通过 failedSources 回给 UI；限制为 16 个源、响应 4MiB、最多 3 次重定向、15 秒超时，技能源有 600 秒缓存
-mcp.rs[IE8L]: F:用户自有 MCP 服务器：连接与发现工具、执行工具、回答设置页的连接测试；工具对模型暴露为 mcp_服务器id_工具名 | R:code:desktop/apps/desktop-tauri/src-tauri/src/events.rs,code:desktop/apps/desktop-tauri/src-tauri/src/aoci.rs | A:- | S:权限与风险与契约模式由 host-core 统一把关，调用同样走 plugins.execute；AOCI 只读工具（get_entries/header/overview/rules/search/report）声明低风险跳过审批，三个写入工具保持中风险
+mcp.rs[IE8L]: F:用户自有 MCP 服务器：连接与发现工具、执行工具、回答设置页的连接测试；工具对模型暴露为 mcp_服务器id_工具名 | R:code:desktop/apps/desktop-tauri/src-tauri/src/events.rs,code:desktop/apps/desktop-tauri/src-tauri/src/aoci.rs | A:- | S:权限与风险与契约模式由 host-core 统一把关，调用同样走 plugins.execute；AOCI 只读工具（get_entries/header/overview/rules/search/report）声明低风险跳过审批，三个写入工具保持中风险；stdio 服务器在 Windows 必须带 CREATE_NO_WINDOW 否则 GUI 父进程为每个控制台子系统子进程弹出可见窗口；stderr 不留 piped，aoci 的追加到 data 目录下 logs/aoci-mcp.log；插件声明的服务器先 env_clear 只放行 PATH/HOME 等白名单
 model_config_import.rs[IC6L]: F:从本地 agent 存储（Claude Code、Codex、OpenCode、Pi、CC Switch）导入模型配置：扫描返回不带凭证的公开草稿，用户选中后才经 providers.create 写入 | R:code:desktop/apps/desktop-tauri/src-tauri/src/catalog.rs,code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:- | S:密钥留在主进程缓存、只经 host 写入；这些工具的 OAuth 授权从不复制
 models.rs[IC6L]: F:provider 模型清单：走 host-core 缓存路径、对 provider 的 /models 端点做在线发现（vendor 账户读自己的目录），并用 models.dev 元数据装饰 | R:code:desktop/apps/desktop-tauri/src-tauri/src/catalog.rs | A:- | S:端点公布的上下文与上限是可选字段，部分公开 API 只回 id；发现超时 10 秒，OAuth 行走账户目录而非 /models
 native.rs[RU5S]: F:原生面：窗口 chrome 控件（最小化与最大化与关闭与取状态）、原生对话框、系统通知、open/reveal 与 devtools | R:code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs | A:window_control | S:只操作 main 窗口，未知 action 回 INVALID_ARGUMENT 而不是静默成功
 oauth.rs[II8L]: F:厂商账户 OAuth：每个登录是一个独立 provider 行加一条加密凭证，浏览器回调与设备码与选择与粘贴码统一走一个事件流；令牌只在本进程保存与刷新 | R:code:desktop/apps/desktop-tauri/src-tauri/src/launch.rs,code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:- | S:渲染层只见进度事件、从不接触 refresh token；sidecar 只拿短期 access token 且可逐请求向 provider.resolveAuth 要新的；刷新提前 5 分钟
-plugin_bridge.rs[EE8L]: F:面板桥：插件面板与视图页经注入的 window.pluginBridge 由渲染层转回 pi-desktop/plugin/bridge/invoke，由 Rust 侧统一执行权限矩阵、文件系统范围与出网允许表 | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugins.rs,code:desktop/apps/desktop-tauri/src-tauri/src/browser.rs | A:- | S:壳承载不了的能力报 UNSUPPORTED 而不是假成功；.git 与 .ssh 与 .aws 等目录固定拒访；文本读上限 8MiB、区间 4MiB、glob 5000 条与深度 12、网络正文 2MiB、图片预览 8MiB
+plugin_bridge.rs[EE8L]: F:面板桥：插件面板与视图页经注入的 window.pluginBridge 由渲染层转回 pi-desktop/plugin/bridge/invoke，由 Rust 侧统一执行权限矩阵、文件系统范围与出网允许表 | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugins.rs,code:desktop/apps/desktop-tauri/src-tauri/src/browser.rs | A:- | S:壳承载不了的能力报 UNSUPPORTED 而不是假成功；.git 与 .ssh 与 .aws 等目录固定拒访；文本读上限 8MiB、区间 4MiB、glob 5000 条与深度 12、网络正文 2MiB、图片预览 8MiB；剪贴板的 powershell 子进程必须带 CREATE_NO_WINDOW，否则每次读写都从 GUI 弹出可见控制台
 plugin_host.js[EE8L]: F:插件 JavaScript 宿主：每个插件一个 node 进程，壳以系统 node 拉起本脚本并在 stdio 上跑 NDJSON JSON-RPC，方法为 load、unload、runCommand、executeTool、updateSettings、themes | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugin_host.rs | A:- | S:插件代码永远看不到 stdout：console.* 被重定向到 stderr，以免多话的插件破坏协议
 plugin_host.rs[EE9L]: F:Node 插件宿主的管理端：每插件一个 node 子进程做进程级隔离，反向方向让插件代码调壳服务，并负责加载与卸载与超时与崩溃回收 | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugin_host.js,code:desktop/apps/desktop-tauri/src-tauri/src/plugins.rs | A:- | S:Node 只是插件面的运行时依赖：缺失时壳其余部分照常工作，插件进程不启动（列表只剩元数据、执行回 PLUGIN_NOT_LOADED）；可用 PI_DESKTOP_NODE_BIN 指定二进制，脚本本体用 include_str! 内嵌
 plugin_scaffold.rs[EE6L]: F:Plugins 页的四个官方插件模板生成器，字节上兼容 plugin-devkit 的 scaffold 形状（同 id、同文件、同 manifest 贡献） | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugins.rs | A:- | S:脚手架只创建不合并：非空目录一律拒绝，因为静默并入现有源码是丢工作的一种方式；模板为 panel-basic、agent-tool-basic、skill-pack、full-demo
@@ -149,7 +149,7 @@ plugins.rs[EE8L]: F:插件宿主在壳上的面：解析清单条目、权限与
 preview.rs[IU7L]: F:内嵌 BrowserPreview 服务：在仅回环 HTTP 端点上提供被预览的工作区文件，把请求限在源会话工作区内，并向 HTML 响应注入一个极小的 live-reload 轮询器 | R:code:desktop/apps/desktop-tauri/src-tauri/src/plugin_surface.rs | A:- | S:每次请求都重读文件，所以 iframe 永远显示当前字节；不用自定义 URI scheme 是因为它不能在各平台可靠地被 iframe 嵌入；这里没有 JS 运行时或模板引擎，请求体上限 16KiB、预览上限 64MiB、令牌上限 128
 proxy.rs[MN6M]: F:纯转发通道表：渲染层负载原样送到后端，分 host 与 sidecar 两张 (通道路由, 后端方法) 静态表 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs | A:- | S:每项原本都是一行透传，因此这里不做任何参数改写；改后端方法名时需同步这张表与 router 的分发顺序
 proxy_test.rs[TQ4T]: F:network/testProxy 通道：验证用户配的代理能否到达目录主机（models.dev），按 system 与 direct 与 custom 三种模式探测 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs | A:run | S:只是连通性检查，从不写设置，出错路径也绝不回显代理 URL；ureq 是同步的，所以路由从 spawn_blocking 调它
-pulls.rs[IQ5S]: F:pulls/list 通道：通过 GitHub CLI 读当前工作区的打开中 pull request 列表 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs | A:list | S:缺 gh 或未登录必须报错而不是回空列表（空列表会被读成没有待审）；超时 30 秒并设 GH_PROMPT_DISABLED，避免没人能答的提示挂住进程
+pulls.rs[IQ5S]: F:pulls/list 通道：通过 GitHub CLI 读当前工作区的打开中 pull request 列表 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs | A:list | S:缺 gh 或未登录必须报错而不是回空列表（空列表会被读成没有待审）；超时 30 秒并设 GH_PROMPT_DISABLED，避免没人能答的提示挂住进程；gh 子进程必须带 CREATE_NO_WINDOW
 queue.rs[DW6M]: F:Host 自有的 turn 队列：持久化条目由宿主完成，本模块补齐 RPC 要求的渲染层字段（principal、输入哈希、权限模式），并在一个 turn 结束后跑队头条目 | R:code:desktop/apps/desktop-tauri/src-tauri/src/router.rs,code:desktop/apps/desktop-tauri/src-tauri/src/state.rs | A:push | S:渲染层只送内容与附件，其余字段由壳补，不要在前端伪造 principal
 remote_channel.rs[AI8L]: F:远程控制通道的桌面侧：存设置与密钥、定位 pigo 二进制、启停 pigo im serve 子进程，并在它崩溃后按退避自动重启 | R:code:desktop/apps/desktop-tauri/src-tauri/src/control_server.rs,code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs,code:desktop/apps/desktop-tauri/src-tauri/src/main.rs | A:spawn_supervisor,start,stop,view,save | S:刻意不含 agent 逻辑：新行为属于 Go 侧，本模块只负责传旗标；设置存数据目录 im-channel.json（密钥不回传渲染层），生成 im-channel.toml 交给子进程，日志只留最近 240 行；子进程退出码 3 表示微信 token 已失效需重新扫码，此时不自动重启，其余意外退出按 2 秒起倍的退避（上限 60 秒）最多自动重启 5 次，连续运行满 120 秒才重置计数
 router.rs[EG9L]: F:pi_desktop_invoke 唯一 Tauri 命令，所有渲染层通道经此分发：先纯 proxy 行，再本地或包裹处理器，未承载的通道返回显式 phase-2 标记 | R:code:desktop/apps/desktop-tauri/src-tauri/src/proxy.rs,code:desktop/apps/desktop-tauri/src-tauri/src/envelope.rs,code:desktop/apps/desktop-tauri/src-tauri/src/live_compact.rs | A:pi_desktop_invoke | S:plugin/loadDev 故意不列入 PLUGIN_ROW_CHANNELS：它要先问用户取目录；插件注册表变更需同时和后端与 Node 运行时对账；pi-desktop/liveCompact/stats 是只读本地处理器，不经后端
@@ -612,7 +612,7 @@ work-panel-tabs.test.mjs[TZ6M]: F:验证工作面板页签模型的标识构造�
 app-boot.test.mjs[TQ4T]: F:N0 冒烟：真实 Tauri 进程能启动两个后端（host 握手、sidecar 配置、员工常驻） | R:code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs | A:- | S:只在 PI_E2E_APP_BIN 指向已构建二进制时运行，否则静默跳过
 asktool.test.mjs[TQ4S]: F:E2E 矩阵：asktool 待回答集由 sidecar 拥有，发 asktool_request 暂停轮次并以 asktool.resolve 恢复 | R:code:desktop/apps/desktop-tauri/src-tauri/src/events.rs | A:- | S:不经过假 host，只涉及 provider 与 protocol，所以能独立于 host-core 与 Tauri 运行
 plan-goal.test.mjs[TQ6M]: F:N0 矩阵：plan 与 goal 模式契约：壳管审批 UI 与持久提案，sidecar 管模式工具与 planning_state 事件 | R:code:desktop/apps/desktop-tauri/src-tauri/src/scheduler.rs | A:- | S:提交到 host、发布 awaiting_approval、批准后作为内部 Agent 轮次执行，三步必须同时成立
-shell-boot-contract.test.mjs[TQ4S]: F:N0 冒烟：壳启动契约，锁定打包了哪些二进制与 boot.rs 去哪找它们与 setup 安装哪些通道 | R:code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs | A:- | S:GUI 启动依赖环境，这半部分只钉住决定能不能启动的接线
+shell-boot-contract.test.mjs[TQ4S]: F:N0 冒烟：壳启动契约，锁定打包了哪些后端二进制与 boot.rs 去哪找它们与 setup 安装哪些通道，并扫描两棵 Rust 树里凡含 Command::new 的模块都设了隐藏控制台 | R:code:desktop/apps/desktop-tauri/src-tauri/src/boot.rs | A:- | S:GUI 启动依赖环境，这半部分只钉住决定能不能启动的接线；spawn 扫描按目录递归而非白名单，新增 spawn 点漏掉 CREATE_NO_WINDOW 会直接失败
 sidecar-protocol.test.mjs[TQ4S]: F:N0 冒烟：真启二进制跑通 NDJSON 协议，含 configure 与 health 握手与流式事件与 host.proxy 工具路径 | R:code:desktop/apps/desktop-tauri/test/e2e/helpers/sidecar-harness.mjs | A:- | S:这是后续集成工作依赖的回归网，不依赖 host-core 或 GUI
 steer-attachments.test.mjs[TQ4S]: F:N0 矩阵：steer 与附件：steer 只在工具执行后被拉取，附件需在 provider 请求里断言 | R:code:desktop/apps/desktop-tauri/src-tauri/src/events.rs | A:- | S:内联图片变成 image_url 块，而文件附件不进模型上下文
 
@@ -699,7 +699,7 @@ repository.rs[DP3T]: F:计划提案的 SQL 列清单与行映射 | R:code:deskto
 tests.rs[DP7L]: F:计划与审批的行为测试：新建会话与提案到审批到执行的完整流程 | R:code:desktop/crates/host-core/src/plans/approval.rs | A:- | S:用 tempfile 建真库，经 sessions 模块建会话而不仅是造行
 
 ===/<repository>/desktop/crates/host-core/src/plugins/===
-install.rs[DE7L]: F:插件安装：从本地路径或包文件安装，含选项与结果与错误码 | R:code:desktop/crates/host-core/src/plugins/manifest.rs | A:install_from_path | S:包路径不存在时报 PLUGIN_INVALID 而不是静默跳过
+install.rs[DE7L]: F:插件安装：从本地目录、zip 包或市场渠道安装，含 sha256 校验、解包与升级前备份，远程下载走 curl | R:code:desktop/crates/host-core/src/plugins/manifest.rs | A:install_from_path, install_from_market | S:包路径不存在时报 PLUGIN_INVALID 而不是静默跳过；包上限 50MB 且只解 store 压缩的 piplug，zip 内路径穿越与符号链接一律拒绝；curl 子进程带 CREATE_NO_WINDOW
 manifest.rs[DE3T]: F:插件清单结构：schemaVersion 与 id 与版本与主入口与贡献面 | R:code:desktop/crates/host-core/src/plugins/model.rs | A:PluginManifest | S:schemaVersion 的 JSON 名与字段名不同，反序列化靠 serde rename
 marketplace.rs[DE7L]: F:插件市场：官方目录与镜像源与下载与安装，含源覆写环境变量与缓存 | R:code:desktop/crates/host-core/src/plugins/marketplace/catalog.rs | A:- | S:官方目录指向专门的 GitHub 仓库；镜像源提供字节相同的目录与包；市场源是进程级全局，所以测试需用锁串行化
 model.rs[DE6L]: F:插件领域模型：设置项定义与选项与状态与列表视图结构 | R:code:desktop/crates/host-core/src/plugins/manifest.rs | A:PluginSettingDefinition | S:字段统一 camelCase 序列化以供渲染层直接消费
@@ -760,10 +760,10 @@ mod.rs[DW5M]: F:新控制台起步花名册：把员工当蓝图发布，使首�
 roster.rs[DW7L]: F:花名册其余五名员工蓝图，按工作到达的顺序排列：写稿与发帖与回评与关单与售后 | R:code:desktop/crates/host-core/src/staff/presets/founding.rs | A:- | S:每一个都是蓝图而不是运行中的员工
 
 ===/<repository>/desktop/crates/host-core/src/tools/===
-grep_rg.rs[RD5M]: F:Grep 工具的可选系统 rg 后端：有 rg 时走快路径，失败或退出码 2 回落进程内搜索 | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:对外契约始终是 Grep（预算与最新优先与作用域忽略）；rg 缺失或损坏不得改变工具形状
+grep_rg.rs[RD5M]: F:Grep 工具的可选系统 rg 后端：有 rg 时走快路径，失败或退出码 2 回落进程内搜索 | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:对外契约始终是 Grep（预算与最新优先与作用域忽略）；rg 缺失或损坏不得改变工具形状；rg 子进程带 CREATE_NO_WINDOW，防止父进程将来有控制台时弹窗
 ignore_rules.rs[RD4M]: F:工作区忽略规则四层：安全黑名单与默认与工作区 .pi-desktopignore 与父目录 gitignore | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:安全黑名单（私钥与 .env 与凭证束）不可禁用；无论路径落到哪个根都不读不写不改不出现在搜索里
 mod.rs[RD8L]: F:工具执行主干：参数校验与预算与读写与编辑与 grep 与 find 与 bash 与背景任务 | R:code:desktop/crates/host-core/src/tool_budget.rs,code:desktop/crates/host-core/src/tools/hashline/mod.rs,code:desktop/crates/host-core/src/tools/ignore_rules.rs | A:ToolsExecuteParams | S:工具实现在此处与 contracts/tool-schemas.json 对齐；搜索预算 BUDGET_SEARCH 与行宽上限 MAX_LINE_CHARS 被各搜索工具共用
-shell.rs[RD5L]: F:平台 shell 目录与解析与调用构造（Bash 工具用） | R:code:desktop/crates/host-core/src/tools/mod.rs | A:ShellCatalog | S:目录故意不缓存：shell 安装与运维者覆盖可在进程运行期间变化，执行前必须重新解析
+shell.rs[RD5L]: F:平台 shell 目录与解析与调用构造（Bash 工具用） | R:code:desktop/crates/host-core/src/tools/mod.rs | A:ShellCatalog, resolve_shell, build_invocation_for_platform | S:目录故意不缓存：shell 安装与运维者覆盖可在进程运行期间变化，执行前必须重新解析；登录 shell 的 PATH 探针在后台线程跑，子进程带 CREATE_NO_WINDOW
 
 ===/<repository>/desktop/crates/host-core/src/tools/hashline/===
 apply.rs[RD7L]: F:把解析后的编辑操作应用到带标签快照（spec 18 §8与§9 阶段二） | R:code:desktop/crates/host-core/src/tools/hashline/parse.rs,code:desktop/crates/host-core/src/tools/hashline/store.rs | A:apply_edit,record_post_write | S:标签校验失败与寄存器越界均以 ToolError 回给模型，不写盘
@@ -1555,25 +1555,25 @@ jsonrpc.go[DP6M]: F:壳层与 sidecar 间的 NDJSON JSON-RPC 2.0 传输 | R:code
 
 ===/<repository>/desktop/sidecar/internal/protocol/===
 events.go[DP6M]: F:agent.event 通知的信封形状（会话/回合/父工具调用/子 agent 名） | R:code:desktop/packages/shared/src/types/agent.ts | A:- | S:子 agent 事件带 ParentToolCallID 与 AgentName（ADR 0062）
-protocol.go[DP8L]: F:已冻结的方法名与载荷形状：入站与出站全表，含 PromptParams 的 scratchDir 与 liveCompact 指针字段 | R:code:desktop/packages/shared/src/protocol.ts | A:- | S:线契约必须与 Node sidecar 和 pi-go sidecar 可互换；指针字段表示未设置由 Go 侧默认，不能当零值；liveCompact 与 MessageUsage 的字段名跟 TS 侧对等
+protocol.go[DP8L]: F:已冻结的线契约：入站与出站方法全表，含 PromptParams 的 scratchDir 与 liveCompact 指针字段、MessageUsage 的缓存计数 | R:code:desktop/packages/shared/src/protocol.ts | A:- | S:线契约必须与 Node sidecar 和 pi-go sidecar 可互换；指针字段表示未设置由 Go 侧默认，不能当零值，liveCompact 缺失对象即禁用该特性；MessageUsage.InputTokens 是未命中缓存的 prompt 部分，缓存量在 cacheReadTokens/cacheWriteTokens，TotalTokens 保留 provider 报的绝对总量，换算只在协议边界做一次
 
 ===/<repository>/desktop/sidecar/internal/runtime/===
 asktool.go[DR6M]: F:sidecar 局部交互提问工具：挂起回合并发 asktool_request | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:不属 host-core 工具目录；等渲染层 asktool.resolve 才继续
 btw.go[DR6M]: F:/btw 旁路问答：基于主转录只读快照，不建 Session | R:code:desktop/sidecar/internal/runtime/runtime.go | A:- | S:事件带 EventScopeSide，壳层不得落盘也不得驱动回合生命周期
-compaction.go[DR8L]: F:自动压缩：阈值由 RunConfig 给，结果经 OnCompaction 持久化为检查点，并在重放 Live Compact 卡片后再比签名 | R:code:desktop/crates/host-core/src/transcripts.rs,code:internal/livecompact/state.go | A:- | S:compactionRecord 镜像 host-core 的 CompactionRecord，保留尾必须输出；persistCompaction 先把 edit 表按哈希重放到 host 重建的消息上再比较签名，否则带卡片的上下文会被当成宿主改写而回滚；检查点持久化成功后才 prune
+compaction.go[DR8L]: F:自动压缩：阈值由 RunConfig 给，结果经 OnCompaction 持久化为检查点，并在重放 Live Compact 卡片后再比签名 | R:code:desktop/crates/host-core/src/transcripts.rs,code:internal/livecompact/state.go | A:- | S:compactionRecord 镜像 host-core 的 CompactionRecord，保留尾必须输出；persistCompaction 先把 edit 表按哈希重放到 host 重建的消息上再比较签名，否则带卡片的上下文会被当成宿主改写而回滚；检查点持久化成功后才 pruneLiveCompact，失败保留 cuts；摘要请求同样带 prompt_cache_key（值取 sessionID）以复用会话缓存前缀；摘要 token 用与上下文会计同一个加权 rune 估算器
 crush.go[DR3T]: F:确定性压缩：工具结果入库前只去无意义冗余 | R:code:desktop/sidecar/internal/runtime/compaction.go | A:- | S:仅当省出至少 crushMinSavingsPercent 才采用；不概括不丢内容
 dream.go[DR6M]: F:/dream 记忆整并：进程内运行，互斥闩保证单飞行 | R:code:desktop/sidecar/internal/runtime/memory.go | A:- | S:不碰存活 Session 的 AgentContext，靠 dream 自己的盘上锁串行化
 emergency.go[DR6M]: F:应急裁剪：provider 判定请求过大时的最后防线 | R:code:desktop/sidecar/internal/runtime/compaction.go | A:- | S:不删消息也不动工具入参/图片/thinking，以保持调用-结果配对
 errors.go[DR6M]: F:Provider 错误分类表，与桌面端 agent-errors 镜像 | R:code:desktop/packages/agent-runtime/src/agent-errors.ts | A:- | S:code 是冻结线契约，渲染层据此决定是否展示重试
-events.go[DR8L]: F:eventMapper：把 pigo 循环事件归一为桌面 agent 事件 | R:code:desktop/sidecar/internal/protocol/events.go | A:- | S:一个 mapper 服务一个回合；无 start 事件的网关需自己合成助手行且不继承旧 id
-history.go[DR8L]: F:提示前从 host 恢复历史与当前压缩检查点，并把 Live Compact 的 edit 表重放到快照上 | R:code:desktop/sidecar/internal/runtime/session.go,code:desktop/sidecar/internal/runtime/live_compact.go | A:- | S:historyRefreshTimeout 限定预检，避免慢 host 无限阻塞准入；Replay 必须在比较消息签名之前执行，否则带卡片的实时上下文像被宿主改写而回滚成原文
+events.go[DR8L]: F:eventMapper：把 pigo 循环事件归一为桌面 agent 事件 | R:code:desktop/sidecar/internal/protocol/events.go | A:- | S:一个 mapper 服务一个回合；无 start 事件的网关需自己合成助手行且不继承旧 id；toMessageUsage 在协议边界把 provider 的总 prompt 换算成未命中部分，TotalTokens 用换算前的总量，否则渲染层重复计数并把命中率分母算错
+history.go[DR8L]: F:提示前从 host 恢复历史与当前压缩检查点，并把 Live Compact 的 edit 表重放到快照上 | R:code:desktop/sidecar/internal/runtime/session.go,code:desktop/sidecar/internal/runtime/live_compact.go | A:- | S:historyRefreshTimeout 限定预检，避免慢 host 无限阻塞准入；Replay 必须在比较消息签名之前执行，否则带卡片的实时上下文像被宿主改写而回滚成原文；是否重放由本次提示的 liveCompact 设置控制，关掉开关即恢复原文
 id.go[DR1T]: F:会话/消息 id 生成（crypto/rand + 时间） | R:code:desktop/sidecar/internal/runtime/history.go | A:- | S:-
 live_compact.go[DR8L]: F:一个会话的 Live Compact 持久 edit 表：解析 scratch 目录、合并 params 选项、把备份接到 spill 的存储、重放与还原与剪枝 | R:code:desktop/sidecar/internal/runtime/session.go,code:internal/livecompact/state.go | A:newLiveCompactRuntime,resolveLiveCompactScratchDir | S:没有可用 scratch 目录时整条能力禁用（params.ScratchDir 优先，PI_DESKTOP_DATA_DIR 只是兼容回落）；state 损坏不致命，从原文重开；切到关时靠内存里的 originals 还原而不必读备份，还原失败才回退重建 runtime
 live_compact_tool.go[DR6M]: F:LiveCompactRecall 只读工具：按 toolCallId 取回被卡片替换的旧工具结果，支持 offset 与 limit 与 pattern 过滤 | R:code:desktop/sidecar/internal/runtime/live_compact.go,code:internal/livecompact/state.go | A:LiveCompactRecallToolName | S:只在 enabled 与 recallTool 同时为真时注册；limit 默认 8000 上限 20000，pattern 最多 100 行命中；备份路径必须落在会话 scratch 的 tool-output 目录内并比较路径分隔边界；只读不写
 localtools.go[DR5S]: F:BrowserPreview：在工作区内置浏览器预览里打开 HTML 文件 | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:sidecar 局部工具；调试服务开不了就回落系统浏览器
 memory.go[DR3T]: F:/memory 只读报告：记忆库存状态与各范围条目数 | R:code:desktop/sidecar/internal/runtime/dream.go | A:- | S:不带上下文窗口与检查点信息，那些渲染层自己持有
 mode.go[DR6M]: F:Plan/Goal 四个转换工具：进入无参、提交带完整快照 | R:code:desktop/sidecar/internal/runtime/runtime.go | A:- | S:工具名与 proposal kind 的映射集中在此
-oneshot.go[DR6M]: F:composer 提示词增强与自动会话标题的单次调用 | R:code:desktop/packages/agent-runtime/src/one-shot-complete.ts | A:- | S:故意不带历史也不带工具
+oneshot.go[DR6M]: F:composer 提示词增强与自动会话标题的单次调用 | R:code:desktop/packages/agent-runtime/src/one-shot-complete.ts | A:- | S:故意不带历史也不带工具；仍带上会话的 prompt_cache_key，让标题与摘要落在会话同一个缓存节点
 prompt.go[DR5S]: F:从壳层参数拼会话系统提示，每块确定性 | R:code:desktop/packages/agent-runtime/src/project-instructions.ts | A:- | S:故意不用 pigo 的 BuildSystemPrompt，否则会重复指令链并泄露机器信息
 provider.go[DR5S]: F:把桌面 provider 行变成 pigo 的 provider 与 model | R:code:desktop/sidecar/internal/runtime/session.go | A:- | S:行指向任意端点，故用通用 OpenAI/Anthropic/Responses 驱动而非具名注册表
 retry.go[DR5S]: F:Provider 重试策略与流包装器 | R:code:desktop/sidecar/internal/runtime/errors.go | A:- | S:已开始流式后失败即终态，重放已消耗 delta 会弄坏追加式渲染
@@ -1581,8 +1581,8 @@ runtime.go[DR8M]: F:runtime 包入口：一个桌面会话对应一个 pigo agen
 session.go[DR9L]: F:Session：一个对话的 agent 循环、流式事件与宿主交互，并持有 Live Compact 的运行时与召回工具注册 | R:code:desktop/sidecar/internal/runtime/runtime.go,code:desktop/sidecar/internal/runtime/live_compact.go | A:- | S:OAuth 取短期令牌绑定 (sessionId, providerId)，永不返回 refresh token；召回调工具在会话构造时注册，切换它要靠 Matches 重建运行时；每条 prompt 都把 edit 表重放到 history 上
 skill.go[DR4S]: F:Skill 工具：按需加载桌面已解析好的技能文档 | R:code:desktop/packages/agent-runtime/src/plugin-skills.ts | A:- | S:正文长度有上限，避免病态文档淹上下文
 spill.go[DR3T]: F:超大工具结果落盘而非截断，并供 Live Compact 当备份存储 | R:code:desktop/sidecar/internal/runtime/tools.go | A:storeToolOutputText | S:目录镜像 host 的 scratch/<sessionId>/tool-output，按内容寻址
-subagent.go[DR9L]: F:Task 系委派工具：独立 AgentContext 与提示与工具集 | R:code:desktop/packages/agent-runtime/src/subagent-definitions.ts | A:- | S:未被读的报告由空闲后恢复提示送达，故子 agent 不会静默结束父回合
-subagent_events.go[DR6M]: F:子 agent 实时行投影，归因到派它的 Task 调用 | R:code:desktop/sidecar/internal/runtime/events.go | A:- | S:mapper 与 eventMapper 独立：不得动会话活动与待办工具计数
+subagent.go[DR9L]: F:Task 系委派工具：独立 AgentContext 与提示与工具集 | R:code:desktop/packages/agent-runtime/src/subagent-definitions.ts | A:- | S:未被读的报告由空闲后恢复提示送达，故子 agent 不会静默结束父回合；子代理回合固定用父会话 id 作为 CacheKey（runLoop 只在外层为空时才填 SessionID）；回合用量累加的是换算后的形状，TotalTokens 必须把累计缓存加回去
+subagent_events.go[DR6M]: F:子 agent 实时行投影，归因到派它的 Task 调用 | R:code:desktop/sidecar/internal/runtime/events.go | A:- | S:mapper 与 eventMapper 独立：不得动会话活动与待办工具计数；用量同样经 toMessageUsage 换算，避免子代理行与主行口径不同
 tools.go[DR6M]: F:工具目录拉取与按模式组装 host/plugin/局部工具 | R:code:desktop/crates/host-core/src/tools/mod.rs | A:- | S:hostToolNamesByMode 把模式边界显式化，目录本体归 host-core
 
 ===/<repository>/desktop/sidecar/internal/server/===
@@ -1771,6 +1771,7 @@ pigo-agent-loop.html[SZ4L]: F:Agent 两层循环的可视化图（单文件 HTML
 pigo-agent-loop.workflow.json[FC3T]: F:Agent 循环图的声明式定义：节点/边/视图 | R:code:docs/pigo-agent-loop.html | A:- | S:schema_version=1；改图改此件再重新生成 HTML
 pigo-runtime.architecture.json[FC3T]: F:运行时架构图的声明式定义：组件/连线/预设 | R:code:docs/class_agentcore.html | A:- | S:输出 pigo-runtime.html；以示意图展示请求路径与信任边界
 pigo-runtime.html[SZ4L]: F:运行时架构可视化页（单文件 HTML，由 architecture.json 生成） | R:code:docs/pigo-runtime.architecture.json | A:- | S:展示文档，不随代码自动更新
+pigo-upstream-sync-audit.md[SV6M]: F:审计本仓库内核与上游 pigo v0.5.16–v0.5.21 的逐文件漂移并给出移植批次与门禁建议，未改任何代码 | R:code:internal/agentcore/message.go,code:internal/provider/providers.go,code:internal/runtime/stream_response.go | A:- | S:两仓无共享 git 历史，只能人工移植；基线是文件级混合，不能用版本号描述；internal/compaction/tokens.go 与 internal/livecompact 是桌面独有，禁止被上游整目录覆盖；provider 与 hooks 均为双向分叉
 running-guide.md[SZ5M]: F:详细运行说明：环境要求/构建/密钥配置/全部运行模式 | R:code:docs/install.sh | A:- | S:需 Go 1.27+；GOROOT 与实际 toolchain 不一致会编译报错
 sandboxing.md[SZ5S]: F:沙箱与容器化指南：三层防线分工与 Docker 示例 | R:code:internal/trust | A:- | S:pigo 不内置权限沙箱；内置护栏只是准入控制而非系统隔离
 sequence_runtime.html[SZ4L]: F:Runtime Agent Loop 时序图（单文件 HTML） | R:code:internal/runtime,code:docs/pigo-runtime.html | A:- | S:展示文档，不随代码自动更新
@@ -1839,7 +1840,7 @@ event.go[DP6M]: F:AgentEvent 封闭接口与 10 种事件类型（对齐 pi） |
 event_stream.go[DP4S]: F:EventStream：生产者推事件、消费者 range，终态另给 Result | R:code:internal/agentcore/event.go | A:- | S:结果不经事件通道，故停止读事件的消费者仍可拿到结果
 helpers.go[DP3T]: F:内容辅助：ContentToText、LastAssistantOf、EmitFunc | R:code:internal/agentcore/content.go | A:- | S:ContentToText 只拼文本块，thinking/toolCall 另行表达
 hooks.go[DP3T]: F:ThinkingLevel 统一枚举与 ThinkingLevelMap | R:code:internal/agentcore/message.go | A:- | S:map 的值必须是指针：nil 表示支持但禁用，缺键表示不支持
-message.go[DP5M]: F:消息角色与 Message/AgentMessage 封闭接口 | R:code:internal/agentcore/content.go | A:- | S:AgentMessage 即 Message；自定义消息类型由 convertToLlm 过滤
+message.go[DP5M]: F:消息角色与 Message/AgentMessage 封闭接口 | R:code:internal/agentcore/content.go | A:- | S:AgentMessage 即 Message；自定义消息类型由 convertToLlm 过滤；Usage.InputTokens 是整份 prompt（含缓存读写），缓存部分另存 CacheReadTokens/CacheWriteTokens，换成未命中口径只在 sidecar 协议边界做
 progress_ctx.go[DP2T]: F:运行级进度发射器的 context 携带与读取 | R:code:internal/agentcore/tool.go | A:- | S:task 工具把父循环的 EmitFunc 注入，子 agent 进度才能上送
 tool.go[DP3T]: F:AgentContext 与工具执行模式与部分结果回调 | R:code:internal/agentcore/tool.go | A:- | S:-
 
@@ -2178,21 +2179,21 @@ manifest.go[DP4S]: F:plugin 包：外部可执行插件注册自定义工具 | R
 plugin.go[DP6M]: F:插件客户端：启动可执行、initialize 握手、工具转 AgentTool | R:code:internal/plugin/manifest.go | A:- | S:工具调用走跨进程 JSON-RPC 转回
 
 ===/<repository>/internal/provider/===
-anthropic.go[DP6M]: F:Anthropic Messages API 流式解码器（有状态） | R:code:internal/provider/transport.go | A:- | S:按 content-block index 累积 partial
+anthropic.go[DP6M]: F:Anthropic Messages API 流式解码器（有状态） | R:code:internal/provider/transport.go | A:- | S:按 content-block index 累积 partial；cache_read_input_tokens 与 cache_creation_input_tokens 在 message_start 取初值、message_delta 里非零才覆盖，建终态消息时折进 InputTokens 以保持整份 prompt 语义
 auth.go[DP6M]: F:凭据解析：环境变量与配置文件查 API key，及 OAuth 令牌 | R:code:internal/provider/registry.go | A:- | S:三层顺序：OAuth > 环境变量 > 配置文件
 collect.go[DP2T]: F:一次 assistant 流的完整聚合结果 | R:code:internal/provider/provider.go | A:- | S:给结构化输出阶段用，免得重写事件循环
 credenv.go[DP4S]: F:凭证卫生原语：子进程环境清洗与引用式凭证（#568） | R:code:internal/trust | A:- | S:从 pihost/上游 dsh 移植
 infer.go[DP2T]: F:模型名→Provider 推断（只给 --model 时用） | R:code:internal/providercfg | A:- | S:有序前缀匹配
 modelfetch.go[DP4S]: F:在线发现服务端可用模型列表 | R:code:internal/provider/registry.go | A:- | S:从上游 dsh 的 Fetch available models 移植
-openai.go[DP6M]: F:OpenAI 兼容 Chat Completions 的流式解码器 | R:code:internal/provider/transport.go | A:- | S:与 base URL 无关，自定义端点归 transport
+openai.go[DP6M]: F:OpenAI 兼容 Chat Completions 的流式解码器 | R:code:internal/provider/transport.go | A:- | S:与 base URL 无关，自定义端点归 transport；缓存量优先取 prompt_tokens_details.cached_tokens，为 0 时回落 DeepSeek 的 prompt_cache_hit_tokens；InputTokens 保持 provider 的 prompt_tokens（含缓存）
 presets.go[DP6M]: F:内置 (provider, model) 预设目录 | R:code:internal/provider/registry.go | A:- | S:用户不熟网关细节也能直接选
 protocol.go[DP2T]: F:--protocol 值归一：三个 OpenAI wire 变体加 anthropic | R:code:internal/providercfg | A:- | S:US-001/#538
 provider.go[DP4S]: F:Provider 流式抽象：StreamFn 契约与逐 delta 事件集 | R:code:internal/provider/provider_interface.go | A:- | S:-
 provider_interface.go[DP2T]: F:统一 Provider 接口与双失败模型（US-007） | R:code:internal/provider/provider.go | A:- | S:-
-providers.go[DP8L]: F:具体 Provider 实现：Bedrock、OpenRouter、Ollama | R:code:internal/provider/provider_interface.go,code:internal/provider/special_auth.go | A:- | S:共享 driver 覆盖多个 provider 而非各写一份
+providers.go[DP8L]: F:具体 Provider 实现与请求编码：Bedrock、OpenRouter、Ollama，Chat 带 prompt_cache_key、Anthropic 挂三处 cache_control | R:code:internal/provider/provider_interface.go,code:internal/provider/special_auth.go | A:- | S:共享 driver 覆盖多个 provider 而非各写一份；Anthropic 只放 3 个断点（system 单块数组、最后一个工具、最后一条消息），低于 API 上限 4，尾部是 redacted_thinking 时不挂标记；Extra 里没有字符串 prompt_cache_key 时该字段不上线
 registry.go[DP6M]: F:Provider 注册表：内置 provider 元数据的单一来源（名/环境变量/默认 URL） | R:code:internal/cli/providerhelp.go | A:- | S:--help 的 provider 表由它生成，不手维
 resolve.go[DP6M]: F:Provider 解析：模型 id / --provider / --protocol 到具体 wire 驱动 | R:code:internal/providercfg | A:- | S:从 cmd/pigo 下沉到此处（US-004/#361）
-responses.go[DP7L]: F:OpenAI Responses API 驱动（--protocol openai/resp_api） | R:code:internal/provider/openai.go | A:- | S:与 openAICompatDriver 不同，不跑 chat completions 形状
+responses.go[DP7L]: F:OpenAI Responses API 驱动（--protocol openai/resp_api） | R:code:internal/provider/openai.go | A:- | S:与 openAICompatDriver 不同，不跑 chat completions 形状；input_tokens_details.cached_tokens 记入 CacheReadTokens，prompt_cache_key 与 Chat 同源取自 Extra
 special_auth.go[DP6M]: F:特殊认证 provider 的参数校验与端点构造（Azure/Bedrock 等） | R:code:internal/provider/auth.go,code:internal/provider/providers.go | A:- | S:US-007 / FR-12
 transport.go[DP6M]: F:共享 transport driver：把 HTTP 请求变成流（SSE+重试+双看门狗） | R:code:internal/provider/provider.go | A:- | S:连接期失败才重试，绝不重放已消费的流
 
@@ -2216,7 +2217,7 @@ args.go[DP2T]: F:提示模板的 shell 风格参数分词 | R:code:internal/runt
 checkpoint.go[DP4S]: F:无限上下文的检查点持久化：会话前缀的蒸馏摘要 | R:code:internal/runtime/rebuild.go | A:- | S:#480；检查点覆盖到某条消息为止的整个前缀
 config.go[DP4S]: F:分层配置系统：pi/zero 配置解析的 Go 移植 | R:code:internal/cli/config/config.go | A:- | S:US-023/#42
 headless.go[DP6M]: F:headless/stdio 运行模式：非交互驱动单提示跑一轮 | R:code:internal/cli/headless/headless.go | A:- | S:US-020 / FR-18
-loop.go[DP8L]: F:pi 的两层 agent 循环：串流回答→批量工具→续跑判定 | R:code:internal/agentcore/event.go,code:internal/agenttool/batch_executor.go | A:- | S:六个循环级钩子是扩展点（US-006 / FR-1）
+loop.go[DP8L]: F:pi 的两层 agent 循环：串流回答→批量工具→续跑判定 | R:code:internal/agentcore/event.go,code:internal/agenttool/batch_executor.go | A:- | S:六个循环级钩子是扩展点（US-006 / FR-1）；每回合在 LoopConfig 副本上填 CacheKey，且只在调用方留空时才取 RunConfig.SessionID，避免覆盖子代理固定好的父会话键
 memory_reminder.go[DP4S]: F:每回合注入记忆正文的字符预算与提醒 | R:code:internal/memory/store.go | A:- | S:预算故意保守，以免相关记忆淹没主上下文
 prompt.go[DP6M]: F:系统提示组装：三层分层构建 | R:code:internal/runtime/skills.go | A:- | S:US-021/#40；pi 提示构造的 Go 移植
 rebuild.go[DP4S]: F:无限上下文的重建：与有损压缩相对的无损路径 | R:code:internal/runtime/checkpoint.go | A:- | S:#482；压缩是边跑边有损坍缩，重建是另一回事
@@ -2224,7 +2225,7 @@ reminder.go[DP6M]: F:通用 system-reminder 动态上下文注入机制 | R:code
 render.go[DP2T]: F:DrainStream：消费循环事件流的单一处（含文本 delta 会计） | R:code:internal/runtime/loop.go | A:- | S:-
 skills.go[DP6M]: F:声明式技能：带 YAML frontmatter 的 markdown 文档 | R:code:internal/runtime/prompt.go | A:- | S:镜像 SKILL.md 格式；US-028/#45
 slashcommand.go[DP7L]: F:斜杠命令：REPL 里调用的 /name 快捷方式，两个来源固定优先序 | R:code:internal/runtime/skills.go | A:- | S:US-029/#45
-stream_response.go[DP6M]: F:streamAssistantResponse：塑上下文→动态解密钥→驱动流式回答 | R:code:internal/runtime/loop.go,code:internal/runtime/prompt.go | A:- | S:US-003
+stream_response.go[DP6M]: F:streamAssistantResponse：塑上下文→动态解密钥→驱动流式回答 | R:code:internal/runtime/loop.go,code:internal/runtime/prompt.go | A:- | S:LoopConfig.CacheKey 故意不与 RunConfig.SessionID 同名（内嵌时会互相遮蔽而恒空）；写 prompt_cache_key 时复制 Extra 而不改调用方共享 map，调用方已给键时不覆盖
 subagent.go[DP7L]: F:子 agent 编排，含可选的进程隔离模式 | R:code:internal/cli/headless/subagent_rpc.go | A:- | S:US-027/#45 与 US-019/#135
 task.go[DP4S]: F:通用 task 工具：模型用自由提示派子 agent 扇出工作 | R:code:internal/runtime/subagent.go | A:- | S:US-002/#454
 telemetry.go[DP4S]: F:循环运行的结构化遥测采集器 | R:code:internal/telemetry/contract.go | A:- | S:观察 AgentEvent 并累加
