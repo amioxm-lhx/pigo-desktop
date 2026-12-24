@@ -9,7 +9,7 @@
  */
 import { desktopRoot } from "./helpers/sidecar-harness.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -92,6 +92,24 @@ test("the host proxy allowlist covers one full turn", () => {
   ]) {
     assert.ok(proxy.includes(`"${method}"`), `host proxy allowlist is missing ${method}`);
   }
+});
+
+test("every module that spawns a child asks for a hidden console", () => {
+  // A GUI parent has no console to inherit, so a console-subsystem child opens a
+  // visible window unless the spawn sets CREATE_NO_WINDOW. Both Rust trees are
+  // scanned rather than an allowlist, so a newly added spawn site cannot
+  // silently reintroduce the aoci/pigo console boxes.
+  const roots = [join(shellRoot, "src"), join(desktopRoot, "crates", "host-core", "src")];
+  const offenders = [];
+  for (const root of roots) {
+    for (const entry of readdirSync(root, { recursive: true })) {
+      if (!entry.endsWith(".rs")) continue;
+      const text = read(root, entry);
+      if (!text.includes("Command::new")) continue;
+      if (!/creation_flags\(0x0800_0000\)/.test(text)) offenders.push(join(root, entry));
+    }
+  }
+  assert.deepEqual(offenders, [], `spawns without CREATE_NO_WINDOW: ${offenders.join(", ")}`);
 });
 
 test("the packaged sidecar name matches the build script", () => {
