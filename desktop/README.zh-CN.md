@@ -640,6 +640,20 @@ pnpm test
 
 Protocol、Plan、Supervision、Subagent 与桌面 E2E 等测试说明，可以在仓库 Specification 中查看。
 
+### 构建版本包
+
+在仓库根目录执行（`make package` 会按当前平台分发）：
+
+```bash
+make package        # macOS 生成 .app / .dmg；Windows 生成 NSIS / MSI
+make package-mac    # 仅在 macOS 上构建 .app / .dmg
+make package-win    # 仅在 Windows 上构建 NSIS / MSI
+make artifacts      # 列出打包产物
+make check          # 类型检查、lint 与测试
+```
+
+macOS 签名与公证通过 `APPLE_SIGNING_IDENTITY` 等环境变量传入，详见 `desktop/scripts/build-macos.sh`。
+
 </details>
 
 ### 文档
