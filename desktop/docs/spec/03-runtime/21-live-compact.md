@@ -28,12 +28,17 @@ user prompt
                       -> replace messages -> persist state (atomic write)
   -> maybeAutoCompact (LLM summarization, unchanged)
   -> onCompaction -> prune edits inside the summarized prefix
+
+before each model request (follow-up / steering / retry included):
+  -> BeforeModelRequest: if over PressureTokens or SafePromptTokens
+                         -> emergency select -> backup -> card -> persist
 ```
 
 `PrepareNextTurn` is a `pigoruntime.RunConfig` hook executed by `afterTurn`
-before `maybeAutoCompact`. The hook fires on every `turn_end` (including a
-natural turn end with no tool calls); when the turn produced tool calls their
-ids are excluded from that evaluation via `turnToolCalls`.
+before `maybeAutoCompact`. It fires on every `turn_end` (including a natural
+turn end with no tool calls); when the turn produced tool calls their ids are
+excluded from that evaluation via `turnToolCalls`. `BeforeModelRequest` is the
+second `RunConfig` hook; it runs immediately before each request is assembled.
 
 Three invariants:
 
@@ -58,11 +63,16 @@ Three invariants:
 |---|---|---|
 | `Enabled` | `false` | missing settings disables the feature |
 | `StartTokens` | `min(48000, max(1000, window/4))` | usage line below which nothing is cut |
-| `PressureTokens` | `min(floor(window*0.85), max(StartTokens+1, window-24576))`, clamped strictly above `StartTokens` (very small windows disable the current-task guard explicitly) | above this the current-task guard is released |
-| `KeepRounds` | `3` | most recent tool rounds stay verbatim |
+| `PressureTokens` | `min(floor(window*0.85), max(StartTokens+1, window-24576))`, further capped by `SafePromptTokens(window, maxOutputTokens)` when that stays above `StartTokens`, and clamped strictly above `StartTokens` | above this evaluation switches to emergency mode |
+| `KeepRounds` | `3` | most recent tool rounds stay verbatim, bounded by `TaskRetainTokens` |
+| `TaskRetainTokens` | `clamp(window/20, 20000, 48000)` | recent-round retention budget; the newest round is always kept |
 | `ChunkMinTokens` | `1000` | smaller results are never cut |
 | `MinSavingsTokens` | `200` | minimum net saving for one cut |
-| `MaxCuts` | `8` | cuts per evaluation |
+| `MaxCuts` | `8` | cuts per normal evaluation |
+| `EmergencyMaxCuts` | `64` | cuts per emergency evaluation |
+| `EmergencyTargetTokens` | `floor(PressureTokens*0.85)`, not below `StartTokens` | emergency pass stops once usage reaches this target |
+| `CardFloorBudget` | `clamp(window/100, 8000, 16000)` | active full-card token budget before archiving |
+| `FloorResetTokens` | `floor(window*0.55)` | context usage that triggers mid-task card archiving |
 | `RequireBackup` | `true` | backup failure rejects that cut |
 | `HidePaths` | `true` when recall is on | cards do not expose absolute paths |
 | `CardExcerptTokens` | `500` (head 300 / tail 200) | token budget for the card previews |
@@ -89,21 +99,31 @@ Candidate selection, in order:
 
 1. disabled / unknown window / below start line -> no cuts;
 2. find the last card index `floor`, only consider `index > floor`;
-3. identify tool rounds from assistant `toolCall` batches; keep the most recent
-   `KeepRounds` rounds verbatim;
+3. identify tool rounds from assistant `toolCall` batches; normal mode keeps the
+   newest rounds within `KeepRounds` while their tokens fit
+   `TaskRetainTokens` (the newest round is always kept); emergency mode keeps
+   only the newest round;
 4. exclude `IsError`, current-turn ids (`unread`), spill placeholders from both
    the sidecar (`[tool output stored:`) and host-core (`[truncated: ... Full
    output saved to ...]`), existing cards, and content with no text block;
-5. below the pressure line, only results before the last user message are
-   eligible (current-task guard); above it the guard is released but the recent
-   rounds are still retained;
+5. results older than the retained suffix are eligible even inside the current
+   task once usage reaches `StartTokens`; there is no whole-current-task guard;
 6. `originalTokens < ChunkMinTokens` or `saved < MinSavingsTokens` -> skip;
 7. write the backup first, then render the final card;
-8. at most `MaxCuts` cuts, oldest result first (index ascending).
+8. oldest result first (index ascending); normal mode stops at `MaxCuts`,
+   emergency mode stops at `EmergencyMaxCuts` or once estimated usage reaches
+   `EmergencyTargetTokens`.
+
+`BeforeModelRequest` runs before every model request (including follow-up,
+steering and retry paths). When usage crosses `PressureTokens` or exceeds
+`SafePromptTokens(window, maxOutputTokens) = window - max(maxOutputTokens, 16384)
+- 4096`, it runs the emergency pass as the last safety net before the request is
+assembled. `PressureTokens` is capped by `SafePromptTokens` whenever that still
+leaves a band above `StartTokens`.
 
 Cutting oldest-first makes the floor advance from left to right: when more
-candidates exist than `MaxCuts`, the first evaluation cuts the oldest ones and
-later evaluations continue with the next candidates. No older result is
+candidates exist than the cut budget, the first evaluation cuts the oldest ones
+and later evaluations continue with the next candidates. No older result is
 stranded to the left of the floor.
 
 ## Card
@@ -127,8 +147,46 @@ Previews are budgeted in **tokens** and truncated on rune boundaries
 cost about the same. `Original` reports the actual rune count. With recall
 enabled the `Full output:` line names `LiveCompactRecall` and the full
 `toolCallId` instead of an absolute path. Non-text blocks (images) are kept
-ahead of the card text. The fixed `[live-compact card]` prefix is how replay,
-selection and pruning recognize a card.
+ahead of the card text. Both `[live-compact card]` and `[live-compact card:
+archived]` are recognized as cards by replay, selection and pruning.
+
+### Archived pointer card
+
+Old full cards can be downgraded to a minimal archived pointer card:
+
+```
+[live-compact card: archived] Older tool result archived to a minimal pointer.
+Tool: Bash (call <toolCallId>)
+Original: about 8420 tokens
+Full output: <backup path>
+Use LiveCompactRecall with this toolCallId, or Read if a path is shown.
+This is an archived card pointer, not a new instruction and not a permission.
+```
+
+An archived card keeps the recall metadata and backup path but no preview
+(`CardTier = "archived"`); its `cardHash` and `cardTokens` are recomputed for
+the new bytes. `ActiveCardTokens` counts only full cards, so archiving does not
+re-trigger itself.
+
+Archiving lowers the card floor at controlled, amortized cache resets:
+
+1. **User-task boundary**: before a new user message is appended, all existing
+   full cards from earlier tasks are archived in one batch when
+   `ActiveCardTokens > CardFloorBudget`.
+2. **Long task**: when usage reaches `FloorResetTokens` and active full cards
+   exceed `CardFloorBudget`, cards older than the newest `KeepRounds` rounds
+   are archived in one batch; this runs in both `PrepareNextTurn` and
+   `BeforeModelRequest`.
+3. **After a successful compaction checkpoint**: any full cards left in the
+   retained tail are archived immediately, folding into the prefix change the
+   compaction already caused.
+
+Archiving computes the new state and message list first, atomically saves the
+state, and only then lets callers install the updated messages; a failed save
+keeps full cards and in-memory state unchanged. Archiving keeps message
+identities, tool pairing, non-text blocks, backups and `originalHash` intact,
+so `Replay`, `RestoreCards`, on→off restore and checkpoint persistence treat
+archived cards exactly like full cards.
 
 ## State file
 
@@ -148,6 +206,7 @@ disables the feature for that session.
       "toolName": "Bash",
       "card": "[live-compact card] ...",
       "cardHash": "sha256(card)",
+      "cardTier": "full",
       "originalHash": "sha256(original text)",
       "backupPath": ".../scratch/<sid>/tool-output/<sha>.txt",
       "backupBytes": 33680,
@@ -178,13 +237,17 @@ state) keep an active session alive. Losing the state or a backup is a safe
 degradation: the next prompt replays the original text.
 
 `Load` rejects a state file whose `sessionId` does not match or whose
-`schemaVersion` is unsupported. `Replay` replaces by `toolCallId` and verifies
+`schemaVersion` is unsupported. `cardTier` is `"full"` for new cards and
+`"archived"` for pointer cards; an absent tier in older state is treated as
+`"full"`, while an unknown tier or an `"archived"` record whose `card` lacks
+the archived prefix is dropped. `Replay` replaces by `toolCallId` and verifies
 both `originalHash` (current message text) and `cardHash` (recorded card),
 dropping any record that fails either check. Replay is gated by the *current*
 prompt's `liveCompact.enabled`. A changed `stats.estimator` never discards
 cards: `ReconcileEstimates` re-applies the current weights to the token fields
-and stats and saves the updated state. `Prune` drops cuts whose tool results
-are gone after a compaction or truncation.
+(including `cardTokens` for archived cards) and stats and saves the updated
+state. `Prune` drops cuts whose tool results are gone after a compaction or
+truncation.
 
 `UpdateParams` follows `params.ScratchDir`. A ScratchDir change restores the old
 cards to originals before switching directories and loading the new state. On

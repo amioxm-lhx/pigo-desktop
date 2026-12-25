@@ -201,6 +201,50 @@ func TestAgentLoopPrepareNextTurnSwapsModel(t *testing.T) {
 	}
 }
 
+func TestAgentLoopBeforeModelRequestAppliesTurnUpdate(t *testing.T) {
+	var seen []string
+	streamFn := func(ctx context.Context, model string, llm provider.LlmContext, cfg provider.StreamConfig) (*provider.AssistantMessageEventStream, error) {
+		for _, m := range llm.Messages {
+			if um, ok := m.(agentcore.UserMessage); ok {
+				for _, c := range um.Content {
+					if tc, ok := c.(agentcore.TextContent); ok {
+						seen = append(seen, tc.Text)
+					}
+				}
+			}
+		}
+		s := provider.NewAssistantMessageEventStream(0)
+		go func() {
+			_ = s.Emit(ctx, provider.StreamDoneEvent{Message: agentcore.AssistantMessage{
+				RoleField: agentcore.RoleAssistant, StopReason: agentcore.StopReasonEndTurn,
+			}})
+			s.Close()
+		}()
+		return s, nil
+	}
+	cfg := newRunCfg(streamFn)
+	called := 0
+	cfg.BeforeModelRequest = func(ctx context.Context, agentCtx *agentcore.AgentContext) *TurnUpdate {
+		called++
+		msgs := agentcore.MessageList{agentcore.UserMessage{
+			RoleField: agentcore.RoleUser,
+			Content:   agentcore.ContentList{agentcore.NewTextContent("rewritten")},
+		}}
+		return &TurnUpdate{Messages: &msgs}
+	}
+	agentCtx := &agentcore.AgentContext{Messages: agentcore.MessageList{agentcore.UserMessage{
+		RoleField: agentcore.RoleUser,
+		Content:   agentcore.ContentList{agentcore.NewTextContent("original")},
+	}}}
+	collectStream(t, agentLoop(context.Background(), agentCtx, cfg))
+	if called != 1 {
+		t.Fatalf("BeforeModelRequest calls = %d, want 1", called)
+	}
+	if len(seen) != 1 || seen[0] != "rewritten" {
+		t.Fatalf("model request saw user messages %v, want [rewritten]", seen)
+	}
+}
+
 func TestAgentLoopLengthFailsToolCalls(t *testing.T) {
 	// Turn 1: tool call but truncated (length). Turn 2: end.
 	truncated := oneToolAssistant("c1", "echo")

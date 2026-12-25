@@ -17,8 +17,13 @@ interactive REPL/TUI.
   replaced with deterministic cards; the host transcript and UI keep the
   original output, which is backed up first (fail-closed). Default off, with a
   new AI settings card, optional `LiveCompactRecall` tool and a read-only
-  `pi-desktop/liveCompact/stats` RPC. Auto-compaction budgets stay derived from
-  the model window and are not user-tunable.
+  `pi-desktop/liveCompact/stats` RPC. The current-task protection is a
+  token-budgeted recent-round suffix, and a `BeforeModelRequest` hook runs an
+  emergency pass (capped by the model output reserve) before each request.
+  Old full cards are archived into minimal pointer cards at task boundaries,
+  floor-reset pressure, or after a successful compaction to lower the card
+  floor. Auto-compaction budgets stay derived from the model window and are not
+  user-tunable.
 - **Context accounting: weighted-rune token estimator**. `internal/compaction`
   now estimates ASCII at 1 weight unit per rune, CJK/kana/hangul at 6 and other
   non-ASCII at 2 (divided by 4), and compaction summaries, Live Compact sizes

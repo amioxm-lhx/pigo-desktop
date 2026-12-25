@@ -75,9 +75,10 @@ func liveCompactEnabled(params protocol.PromptParams) bool {
 
 // liveCompactOptions resolves the rule set for one evaluation. The window comes
 // from the loop config (UpdateParams may override the model's own window), so
-// the start/pressure lines stay aligned with auto-compaction.
-func (s *Session) liveCompactOptions(params protocol.PromptParams, window int) livecompact.Options {
-	opts := livecompact.DefaultOptions(window)
+// the start/pressure lines stay aligned with auto-compaction. maxOutputTokens
+// reserves room for the next model response when capping the pressure line.
+func (s *Session) liveCompactOptions(params protocol.PromptParams, window, maxOutputTokens int) livecompact.Options {
+	opts := livecompact.DefaultOptionsWithOutput(window, maxOutputTokens)
 	p := params.LiveCompact
 	if p == nil {
 		return opts
@@ -118,40 +119,36 @@ func (s *Session) liveCompactBackup(text string) (string, error) {
 	return path, nil
 }
 
-// prepareNextTurn is the RunConfig.PrepareNextTurn hook. It runs on every
-// turn_end, before maybeAutoCompact, and only ever changes the model-facing
-// message list.
-func (s *Session) prepareNextTurn(ctx context.Context, agentCtx *agentcore.AgentContext) *pigoruntime.TurnUpdate {
-	lc := s.liveCompact
-	if lc == nil {
-		return nil
+func (s *Session) maxOutputTokensLocked(params protocol.PromptParams) int {
+	if cfg := params.Provider.ModelConfig; cfg != nil && cfg.MaxTokens > 0 {
+		return cfg.MaxTokens
 	}
-	defer func() {
-		s.mu.Lock()
-		s.turnToolCalls = map[string]struct{}{}
-		s.mu.Unlock()
-	}()
+	return s.model.MaxOutputTokens
+}
 
-	unread := make(map[string]bool)
-	s.mu.Lock()
+func (s *Session) unreadToolCallsLocked() map[string]bool {
+	unread := make(map[string]bool, len(s.turnToolCalls))
 	for id := range s.turnToolCalls {
 		unread[id] = true
 	}
-	params := s.params
-	window := s.runCfg.LoopConfig.ContextWindow
-	s.mu.Unlock()
+	return unread
+}
 
-	opts := s.liveCompactOptions(params, window)
-	usage := compaction.EstimateContextTokens(agentCtx.Messages)
-	cuts, reason := livecompact.Select(agentCtx.Messages, opts, livecompact.Usage{
-		Tokens: usage.Tokens,
-		Window: window,
-	}, unread, s.liveCompactBackup)
+// selectAndApplyLiveCompact runs one selection pass and applies it fail-closed.
+func (s *Session) selectAndApplyLiveCompact(agentCtx *agentcore.AgentContext, opts livecompact.Options, usage livecompact.Usage, unread map[string]bool, emergency bool) (*pigoruntime.TurnUpdate, string) {
+	lc := s.liveCompact
+	if lc == nil {
+		return nil, "disabled"
+	}
+	var cuts []livecompact.Cut
+	var reason string
+	if emergency {
+		cuts, reason = livecompact.SelectEmergency(agentCtx.Messages, opts, usage, unread, s.liveCompactBackup)
+	} else {
+		cuts, reason = livecompact.Select(agentCtx.Messages, opts, usage, unread, s.liveCompactBackup)
+	}
 	if len(cuts) == 0 {
-		if reason != "disabled" && reason != "below_start" {
-			logf(s.logger, "session %s: live compact: %s", s.sessionID, reason)
-		}
-		return nil
+		return nil, reason
 	}
 	originals := make(map[string]string, len(cuts))
 	for i := range cuts {
@@ -172,7 +169,7 @@ func (s *Session) prepareNextTurn(ctx context.Context, agentCtx *agentcore.Agent
 	next.AddCuts(cuts, turnIndex, now)
 	if err := livecompact.Save(lc.dir, lc.sessionID, next); err != nil {
 		logf(s.logger, "session %s: live compact: state not saved: %v", s.sessionID, err)
-		return nil
+		return nil, "save_failed"
 	}
 	lc.mu.Lock()
 	lc.state = next
@@ -182,7 +179,188 @@ func (s *Session) prepareNextTurn(ctx context.Context, agentCtx *agentcore.Agent
 	}
 	lc.mu.Unlock()
 	logf(s.logger, "session %s: live compact: %d cuts", s.sessionID, len(cuts))
-	return &pigoruntime.TurnUpdate{Messages: &updated}
+	return &pigoruntime.TurnUpdate{Messages: &updated}, "evaluated"
+}
+
+// prepareNextTurn is the RunConfig.PrepareNextTurn hook. It runs on every
+// turn_end, before maybeAutoCompact, and only ever changes the model-facing
+// message list.
+func (s *Session) prepareNextTurn(ctx context.Context, agentCtx *agentcore.AgentContext) *pigoruntime.TurnUpdate {
+	lc := s.liveCompact
+	if lc == nil {
+		return nil
+	}
+	defer func() {
+		s.mu.Lock()
+		s.turnToolCalls = map[string]struct{}{}
+		s.mu.Unlock()
+	}()
+
+	s.mu.Lock()
+	unread := s.unreadToolCallsLocked()
+	params := s.params
+	window := s.runCfg.LoopConfig.ContextWindow
+	maxOutput := s.maxOutputTokensLocked(params)
+	s.mu.Unlock()
+
+	opts := s.liveCompactOptions(params, window, maxOutput)
+	msgs := agentCtx.Messages
+	usage := livecompact.Usage{Tokens: compaction.EstimateContextTokens(msgs).Tokens, Window: window}
+	msgs, usage, archived := s.archiveLiveCompactForUsage(msgs, opts, usage)
+	workCtx := *agentCtx
+	workCtx.Messages = msgs
+	update, reason := s.selectAndApplyLiveCompact(&workCtx, opts, usage, unread, false)
+	if update == nil {
+		if reason != "disabled" && reason != "below_start" {
+			logf(s.logger, "session %s: live compact: %s", s.sessionID, reason)
+		}
+		if archived {
+			return &pigoruntime.TurnUpdate{Messages: &msgs}
+		}
+		return nil
+	}
+	return update
+}
+
+// beforeModelRequest is the RunConfig.BeforeModelRequest hook. It is the last
+// safety net before a provider request: when usage reaches the pressure line or
+// reserving maxOutputTokens would overrun the window, it runs an emergency pass
+// that can cut past MaxCuts down to EmergencyTargetTokens.
+func (s *Session) beforeModelRequest(ctx context.Context, agentCtx *agentcore.AgentContext) *pigoruntime.TurnUpdate {
+	if s.liveCompact == nil {
+		return nil
+	}
+	s.mu.Lock()
+	params := s.params
+	window := s.runCfg.LoopConfig.ContextWindow
+	maxOutput := s.maxOutputTokensLocked(params)
+	unread := s.unreadToolCallsLocked()
+	s.mu.Unlock()
+
+	opts := s.liveCompactOptions(params, window, maxOutput)
+	if !opts.Enabled || window <= 0 {
+		return nil
+	}
+	msgs := agentCtx.Messages
+	usage := livecompact.Usage{Tokens: compaction.EstimateContextTokens(msgs).Tokens, Window: window}
+	msgs, usage, archived := s.archiveLiveCompactForUsage(msgs, opts, usage)
+	if usage.Tokens < opts.StartTokens {
+		if archived {
+			return &pigoruntime.TurnUpdate{Messages: &msgs}
+		}
+		return nil
+	}
+	safe := livecompact.SafePromptTokens(window, maxOutput)
+	overBudget := safe > 0 && usage.Tokens > safe
+	if !overBudget && (opts.PressureTokens <= 0 || usage.Tokens < opts.PressureTokens) {
+		if archived {
+			return &pigoruntime.TurnUpdate{Messages: &msgs}
+		}
+		return nil
+	}
+	workCtx := *agentCtx
+	workCtx.Messages = msgs
+	update, reason := s.selectAndApplyLiveCompact(&workCtx, opts, usage, unread, true)
+	if update == nil {
+		if reason != "disabled" && reason != "below_start" && reason != "no_candidates" {
+			logf(s.logger, "session %s: live compact pre-request: %s", s.sessionID, reason)
+		}
+		if archived {
+			return &pigoruntime.TurnUpdate{Messages: &msgs}
+		}
+		return nil
+	}
+	return update
+}
+
+// archiveLiveCompactFloor converts full cards to minimal archived pointers when
+// the active full-card floor exceeds CardFloorBudget. The state is saved before
+// the message list is handed back, so a failed save leaves both untouched.
+func (s *Session) archiveLiveCompactFloor(msgs agentcore.MessageList, opts livecompact.Options, keepRecentRounds int, requireBudget bool) (agentcore.MessageList, bool) {
+	lc := s.liveCompact
+	if lc == nil || !opts.Enabled {
+		return msgs, false
+	}
+	lc.mu.Lock()
+	state := cloneState(lc.state)
+	lc.mu.Unlock()
+	if requireBudget && livecompact.ActiveCardTokens(state) <= opts.CardFloorBudget {
+		return msgs, false
+	}
+	updated, next, count := livecompact.ArchiveCards(msgs, state, opts, keepRecentRounds)
+	if count == 0 {
+		return msgs, false
+	}
+	if err := livecompact.Save(lc.dir, lc.sessionID, next); err != nil {
+		logf(s.logger, "session %s: live compact: archive state not saved: %v", s.sessionID, err)
+		return msgs, false
+	}
+	lc.mu.Lock()
+	lc.state = next
+	lc.mu.Unlock()
+	logf(s.logger, "session %s: live compact: archived %d cards", s.sessionID, count)
+	return updated, true
+}
+
+// archiveLiveCompactForUsage triggers a mid-task floor reset once context
+// usage reaches FloorResetTokens and active full cards exceed CardFloorBudget.
+// It protects the newest KeepRounds rounds from archiving.
+func (s *Session) archiveLiveCompactForUsage(msgs agentcore.MessageList, opts livecompact.Options, usage livecompact.Usage) (agentcore.MessageList, livecompact.Usage, bool) {
+	if !opts.Enabled || opts.FloorResetTokens <= 0 || usage.Tokens < opts.FloorResetTokens {
+		return msgs, usage, false
+	}
+	updated, changed := s.archiveLiveCompactFloor(msgs, opts, opts.KeepRounds, true)
+	if !changed {
+		return msgs, usage, false
+	}
+	usage.Tokens = compaction.EstimateContextTokens(updated).Tokens
+	return updated, usage, true
+}
+
+// archiveLiveCompactOnPrompt runs at a user-task boundary, before the new user
+// message is appended. All existing full cards belong to earlier tasks, so they
+// are archived in one batch when the floor exceeds the budget.
+func (s *Session) archiveLiveCompactOnPrompt() {
+	if s.liveCompact == nil {
+		return
+	}
+	s.mu.Lock()
+	params := s.params
+	window := s.runCfg.LoopConfig.ContextWindow
+	maxOutput := s.maxOutputTokensLocked(params)
+	msgs := append(agentcore.MessageList(nil), s.agentCtx.Messages...)
+	s.mu.Unlock()
+	opts := s.liveCompactOptions(params, window, maxOutput)
+	updated, changed := s.archiveLiveCompactFloor(msgs, opts, 0, true)
+	if !changed {
+		return
+	}
+	s.mu.Lock()
+	s.agentCtx.Messages = updated
+	s.mu.Unlock()
+}
+
+// archiveLiveCompactAfterCompaction runs after a successful compaction
+// checkpoint: the prefix already changed, so archiving remaining full cards is
+// folded into the same cache reset.
+func (s *Session) archiveLiveCompactAfterCompaction() {
+	if s.liveCompact == nil {
+		return
+	}
+	s.mu.Lock()
+	params := s.params
+	window := s.runCfg.LoopConfig.ContextWindow
+	maxOutput := s.maxOutputTokensLocked(params)
+	msgs := append(agentcore.MessageList(nil), s.agentCtx.Messages...)
+	s.mu.Unlock()
+	opts := s.liveCompactOptions(params, window, maxOutput)
+	updated, changed := s.archiveLiveCompactFloor(msgs, opts, 0, false)
+	if !changed {
+		return
+	}
+	s.mu.Lock()
+	s.agentCtx.Messages = updated
+	s.mu.Unlock()
 }
 
 func fileSize(path string) int64 {
