@@ -16,6 +16,8 @@
 DESKTOP_DIR := desktop
 BUNDLE_DIR := $(DESKTOP_DIR)/target/release/bundle
 VERSION := $(shell node -p "require('./$(DESKTOP_DIR)/package.json').version")
+BOOK_DIR := book-pigo-desktop
+BOOK_PDF := $(BOOK_DIR)/pigo-desktop架构与实现.pdf
 
 ifeq ($(OS),Windows_NT)
 HOST_PLATFORM := windows
@@ -33,6 +35,7 @@ endif
 .DEFAULT_GOAL := help
 .PHONY: help version deps dev build build-js build-host build-agent \
 	package package-mac package-win artifacts clean distclean \
+	book book-pigo-desktop \
 	typecheck lint test test-js test-host check check-release
 
 help:
@@ -45,6 +48,9 @@ help:
 	@echo '  artifacts       List installers under $(BUNDLE_DIR)'
 	@echo '  clean           Remove previous package artifacts'
 	@echo '  distclean       Remove package artifacts plus desktop build output/cargo cache'
+	@echo 'Documentation:'
+	@echo '  book            Build book-pigo-desktop and convert it to PDF'
+	@echo '  book-pigo-desktop  Same as book'
 	@echo 'Development:'
 	@echo '  deps            Install pnpm workspace dependencies (frozen lockfile)'
 	@echo '  build           Build host-core, Go agent sidecar and renderer packages'
@@ -120,6 +126,12 @@ clean:
 
 distclean: clean
 	cd $(DESKTOP_DIR) && pnpm clean
+
+book: book-pigo-desktop
+
+book-pigo-desktop:
+	bash $(BOOK_DIR)/build_pdf.sh
+	@test -s "$(BOOK_PDF)" || { echo "error: PDF was not produced at $(BOOK_PDF)"; exit 1; }
 
 typecheck:
 	cd $(DESKTOP_DIR) && pnpm typecheck
