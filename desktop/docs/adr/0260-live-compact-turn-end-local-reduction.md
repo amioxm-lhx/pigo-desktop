@@ -31,7 +31,8 @@ Settings surface must not read as restoring those knobs.
 
 1. Implement the `pi-live-compact` **rule set**, not its code, in a new
    `internal/livecompact` package plus a sidecar `live_compact.go` wired to
-   `RunConfig.PrepareNextTurn`. No agent-extension protocol change.
+   `RunConfig.PrepareNextTurn` and `RunConfig.BeforeModelRequest` (the
+   pre-request emergency safety net). No agent-extension protocol change.
 2. Only replace the **model-facing** message list. The host transcript and UI
    keep the original output; the original text is written to a
    content-addressed backup before the cut.
@@ -41,11 +42,17 @@ Settings surface must not read as restoring those knobs.
    failed state save rejects the whole batch and leaves the in-memory edit table
    untouched. Losing state or backups degrades to a larger context, never to a
    changed history.
-5. **Prefix stability with oldest-first cuts.** The latest card is the floor and
-   only results to its right are eligible; cards are deterministic; candidates
-   are cut by index ascending so the floor advances monotonically. Cutting
-   newest-first was rejected: it would push the floor to the newest card and
-   permanently strand older candidates to its left.
+5. **Prefix stability with oldest-first cuts, plus controlled floor resets.**
+   The latest card is the floor and only results to its right are eligible;
+   cards are deterministic; candidates are cut by index ascending so the floor
+   advances monotonically. Cutting newest-first was rejected: it would push the
+   floor to the newest card and permanently strand older candidates to its
+   left. Old full cards are downgraded to minimal archived pointer cards
+   (`cardTier: "archived"`, no preview, recall metadata kept) when their active
+   token total exceeds `CardFloorBudget` at a user-task boundary, when usage
+   passes `FloorResetTokens` inside a long task, or after a successful
+   compaction. This trades one amortized cache reset for a lower floor instead
+   of paying a permanently high floor on every step.
 6. **One token estimator.** Fix `internal/compaction`'s `contentListChars` to
    weighted runes (ASCII 1, CJK/kana/hangul 6, other non-ASCII 2, divided by 4)
    and route `CompactionMessage.Summary` and the sidecar's summary token figure
@@ -73,9 +80,11 @@ Settings surface must not read as restoring those knobs.
    runtime from the host transcript. Toggling the recall tool rebuilds the
    runtime through `Matches`.
 9. **Compaction compatibility.** `persistCompaction` replays the edit table onto
-   the host-rebuilt messages before comparing signatures. Threshold, manual
-   `Compact`, and `compactOverflow` prune cuts only after a successful checkpoint
-   persist; a failed persist keeps the cuts. Subagents never participate.
+   the host-rebuilt messages before comparing signatures (archived cards replay
+   identically). Threshold, manual `Compact`, and `compactOverflow` prune cuts
+   only after a successful checkpoint persist and then archive any full cards
+   left in the retained tail; a failed persist keeps the cuts. Subagents never
+   participate.
 10. **Scratch lifecycle.** Fix host-core `scratch::sweep` to judge staleness by
     the newest mtime anywhere in the session directory tree, so nested writes
     (`tool-output`, `live-compact/state.json`) keep an active session alive.

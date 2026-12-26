@@ -477,6 +477,20 @@ pnpm test
 
 Additional protocol, Plan, supervision, Subagent, and desktop E2E suites are documented in the repository specification.
 
+### Build a version package
+
+Run these targets from the repository root (`make package` chooses the current host platform):
+
+```bash
+make package        # macOS: .app / .dmg; Windows: NSIS / MSI
+make package-mac    # macOS only: .app / .dmg
+make package-win    # Windows only: NSIS / MSI
+make artifacts      # list the produced installers
+make check          # typecheck, lint and tests
+```
+
+macOS signing and notarization are configured through environment variables such as `APPLE_SIGNING_IDENTITY`; see `desktop/scripts/build-macos.sh`.
+
 </details>
 
 ### Documentation

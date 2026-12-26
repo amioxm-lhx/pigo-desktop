@@ -16,6 +16,7 @@ import (
 	"github.com/smallnest/pigo/desktop/sidecar/internal/jsonrpc"
 	"github.com/smallnest/pigo/desktop/sidecar/internal/protocol"
 	"github.com/smallnest/pigo/internal/agentcore"
+	"github.com/smallnest/pigo/internal/compaction"
 	"github.com/smallnest/pigo/internal/livecompact"
 	"github.com/smallnest/pigo/internal/provider"
 )
@@ -34,6 +35,25 @@ func lcRows(rounds int) []historyMessage {
 	rows := []historyMessage{{ID: "u1", Role: "user", Content: "start"}}
 	for i := 0; i < rounds; i++ {
 		id := "call-" + string(rune('a'+i))
+		rows = append(rows,
+			historyMessage{ID: "a-" + id, Role: "assistant"},
+			historyMessage{ID: "t-" + id, Role: "tool", Content: lcLongText(id),
+				ToolCallID: id, ToolName: "Bash"})
+	}
+	rows = append(rows, historyMessage{ID: "u2", Role: "user", Content: "current task"})
+	rows = append(rows,
+		historyMessage{ID: "a-call-current", Role: "assistant"},
+		historyMessage{ID: "t-call-current", Role: "tool", Content: lcLongText("call-current"),
+			ToolCallID: "call-current", ToolName: "Bash"})
+	return rows
+}
+
+// lcRowsN is lcRows with stable zero-padded tool-call ids for tests that need
+// more than 26 rounds.
+func lcRowsN(rounds int) []historyMessage {
+	rows := []historyMessage{{ID: "u1", Role: "user", Content: "start"}}
+	for i := 0; i < rounds; i++ {
+		id := fmt.Sprintf("call-%02d", i)
 		rows = append(rows,
 			historyMessage{ID: "a-" + id, Role: "assistant"},
 			historyMessage{ID: "t-" + id, Role: "tool", Content: lcLongText(id),
@@ -397,6 +417,297 @@ func TestLiveCompactRecallTool(t *testing.T) {
 	}
 }
 
+func TestLiveCompactBeforeModelRequestCutsOverBudget(t *testing.T) {
+	dataDir := t.TempDir()
+	s := lcSession(t, dataDir, true, false)
+	s.params.LiveCompact.StartTokens = nil
+	s.params.LiveCompact.KeepRounds = nil
+	s.params.Provider.ModelConfig = &protocol.ModelConfig{ContextWindow: 50000, MaxTokens: 25000}
+	s.runCfg.LoopConfig.ContextWindow = 50000
+	s.agentCtx.Messages = historyToMessages(lcRows(15), provider.Model{})
+
+	opts := s.liveCompactOptions(s.params, 50000, 25000)
+	if opts.PressureTokens != livecompact.SafePromptTokens(50000, 25000) {
+		t.Fatalf("pressure = %d, want safe prompt %d", opts.PressureTokens, livecompact.SafePromptTokens(50000, 25000))
+	}
+	update := s.beforeModelRequest(context.Background(), s.agentCtx)
+	if update == nil || update.Messages == nil {
+		t.Fatal("expected a pre-request emergency TurnUpdate")
+	}
+	updated := *update.Messages
+	s.agentCtx.Messages = updated
+	if got := lcCardCount(updated); got == 0 {
+		t.Fatal("expected emergency cards")
+	}
+	after := compaction.EstimateContextTokens(updated)
+	if after.Tokens > opts.EmergencyTargetTokens {
+		t.Fatalf("after emergency pass usage = %d, want <= target %d", after.Tokens, opts.EmergencyTargetTokens)
+	}
+	state, err := livecompact.Load(dataDir, "session-1")
+	if err != nil || len(state.Cuts) != lcCardCount(updated) {
+		t.Fatalf("state cuts = %d, cards = %d, err = %v", len(state.Cuts), lcCardCount(updated), err)
+	}
+	if update := s.beforeModelRequest(context.Background(), s.agentCtx); update != nil {
+		t.Fatal("context shrinking below pressure must stop pre-request cut attempts")
+	}
+}
+
+func TestLiveCompactPromptBoundaryArchivesOldCards(t *testing.T) {
+	dataDir := t.TempDir()
+	s := lcSession(t, dataDir, true, false)
+	original := historyToMessages(lcRows(20), provider.Model{})
+	s.agentCtx.Messages = append(agentcore.MessageList(nil), original...)
+
+	for i := 0; i < 4; i++ {
+		update := s.prepareNextTurn(context.Background(), s.agentCtx)
+		if update == nil {
+			break
+		}
+		s.agentCtx.Messages = *update.Messages
+	}
+	state, err := livecompact.Load(dataDir, "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := s.liveCompactOptions(s.params, s.runCfg.LoopConfig.ContextWindow, 0)
+	if livecompact.ActiveCardTokens(state) <= opts.CardFloorBudget {
+		t.Fatalf("test setup needs active full cards over budget: active=%d budget=%d cuts=%d",
+			livecompact.ActiveCardTokens(state), opts.CardFloorBudget, len(state.Cuts))
+	}
+	archivedBefore := 0
+	for _, rec := range state.Cuts {
+		if rec.CardTier == livecompact.CardTierArchived {
+			archivedBefore++
+		}
+	}
+	s.archiveLiveCompactOnPrompt()
+	after, err := livecompact.Load(dataDir, "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if livecompact.ActiveCardTokens(after) != 0 {
+		t.Fatalf("task boundary must archive all full cards, active=%d", livecompact.ActiveCardTokens(after))
+	}
+	archivedAfter := 0
+	for _, rec := range after.Cuts {
+		if rec.CardTier == livecompact.CardTierArchived {
+			archivedAfter++
+		}
+	}
+	if archivedAfter <= archivedBefore || archivedAfter != len(after.Cuts) {
+		t.Fatalf("archived cuts = %d (before %d), total %d", archivedAfter, archivedBefore, len(after.Cuts))
+	}
+	if got := lcCardCount(s.agentCtx.Messages); got == 0 {
+		t.Fatal("cards disappeared during archive")
+	}
+	for _, msg := range s.agentCtx.Messages {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok && livecompact.IsCard(livecompact.TextOf(tr.Content)) {
+			if !livecompact.IsArchivedCard(livecompact.TextOf(tr.Content)) {
+				t.Fatalf("card %s was not archived at prompt boundary", tr.ToolCallID)
+			}
+		}
+	}
+	before := append(agentcore.MessageList(nil), s.agentCtx.Messages...)
+	s.archiveLiveCompactOnPrompt()
+	if len(before) != len(s.agentCtx.Messages) {
+		t.Fatal("second task-boundary archive must be a no-op")
+	}
+
+	// A fresh runtime must replay the archived cards byte-for-byte and an
+	// on->off switch must restore the originals from backups.
+	reloaded := lcSession(t, dataDir, true, false)
+	reloaded.agentCtx.Messages = historyToMessages(lcRows(20), provider.Model{})
+	replayed := reloaded.replayLiveCompact(reloaded.agentCtx.Messages, reloaded.params)
+	reloaded.agentCtx.Messages = replayed
+	if got := lcCardCount(replayed); got != archivedAfter {
+		t.Fatalf("replayed archived cards = %d, want %d", got, archivedAfter)
+	}
+	for _, msg := range replayed {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok && livecompact.IsCard(livecompact.TextOf(tr.Content)) &&
+			!livecompact.IsArchivedCard(livecompact.TextOf(tr.Content)) {
+			t.Fatalf("replay reverted %s to a full card", tr.ToolCallID)
+		}
+	}
+	off := reloaded.params
+	off.LiveCompact = &protocol.LiveCompactParams{Enabled: lcBool(false)}
+	if err := reloaded.RestoreLiveCompact(off); err != nil {
+		t.Fatalf("RestoreLiveCompact: %v", err)
+	}
+	if got := lcCardCount(reloaded.agentCtx.Messages); got != 0 {
+		t.Fatalf("turning live compact off must restore archived cards, got %d", got)
+	}
+}
+
+func TestLiveCompactLongTaskFloorResetArchivesCards(t *testing.T) {
+	dataDir := t.TempDir()
+	s := lcSession(t, dataDir, true, false)
+	s.params.LiveCompact.StartTokens = lcInt(1000)
+	s.runCfg.LoopConfig.ContextWindow = 100000
+	s.agentCtx.Messages = historyToMessages(lcRowsN(50), provider.Model{})
+	opts := s.liveCompactOptions(s.params, 100000, 0)
+
+	first := s.prepareNextTurn(context.Background(), s.agentCtx)
+	if first == nil {
+		t.Fatal("expected first emergency pass cuts")
+	}
+	s.agentCtx.Messages = *first.Messages
+	before, err := livecompact.Load(dataDir, "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if livecompact.ActiveCardTokens(before) <= opts.CardFloorBudget {
+		t.Fatalf("first pass should leave full cards over budget: active=%d budget=%d cuts=%d",
+			livecompact.ActiveCardTokens(before), opts.CardFloorBudget, len(before.Cuts))
+	}
+	second := s.prepareNextTurn(context.Background(), s.agentCtx)
+	if second == nil {
+		t.Fatal("expected floor-reset update")
+	}
+	s.agentCtx.Messages = *second.Messages
+	after, err := livecompact.Load(dataDir, "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archived := 0
+	for _, rec := range after.Cuts {
+		if rec.CardTier == livecompact.CardTierArchived {
+			archived++
+		}
+	}
+	if archived == 0 || archived != len(before.Cuts) {
+		t.Fatalf("floor reset archived %d cards, want %d", archived, len(before.Cuts))
+	}
+	if livecompact.ActiveCardTokens(after) > opts.CardFloorBudget {
+		t.Fatalf("active full cards = %d, want <= budget %d",
+			livecompact.ActiveCardTokens(after), opts.CardFloorBudget)
+	}
+	archivedSeen := 0
+	for _, msg := range s.agentCtx.Messages {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok &&
+			livecompact.IsArchivedCard(livecompact.TextOf(tr.Content)) {
+			archivedSeen++
+		}
+	}
+	if archivedSeen != archived {
+		t.Fatalf("archived cards in messages = %d, state = %d", archivedSeen, archived)
+	}
+}
+
+func TestLiveCompactAfterCompactionArchivesRemainingCards(t *testing.T) {
+	dataDir := t.TempDir()
+	s := lcSession(t, dataDir, true, false)
+	s.agentCtx.Messages = historyToMessages(lcRows(5), provider.Model{})
+	update := s.prepareNextTurn(context.Background(), s.agentCtx)
+	if update == nil {
+		t.Fatal("expected cuts")
+	}
+	s.agentCtx.Messages = *update.Messages
+	if got := lcCardCount(s.agentCtx.Messages); got != 3 {
+		t.Fatalf("expected 3 cards, got %d", got)
+	}
+	// After a compaction the prefix already changed, so archiving remaining
+	// cards is not gated by CardFloorBudget.
+	s.archiveLiveCompactAfterCompaction()
+	state, err := livecompact.Load(dataDir, "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Cuts) != 3 {
+		t.Fatalf("cuts = %d, want 3", len(state.Cuts))
+	}
+	for _, rec := range state.Cuts {
+		if rec.CardTier != livecompact.CardTierArchived {
+			t.Fatalf("card %s not archived: %+v", rec.ToolCallID, rec)
+		}
+	}
+	for _, msg := range s.agentCtx.Messages {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok && livecompact.IsCard(livecompact.TextOf(tr.Content)) &&
+			!livecompact.IsArchivedCard(livecompact.TextOf(tr.Content)) {
+			t.Fatalf("card %s remained full after compaction", tr.ToolCallID)
+		}
+	}
+}
+
+func TestLiveCompactArchiveSaveFailureIsFailClosed(t *testing.T) {
+	dataDir := t.TempDir()
+	s := lcSession(t, dataDir, true, false)
+	s.agentCtx.Messages = historyToMessages(lcRows(5), provider.Model{})
+	update := s.prepareNextTurn(context.Background(), s.agentCtx)
+	if update == nil {
+		t.Fatal("expected cuts")
+	}
+	withCards := *update.Messages
+	s.agentCtx.Messages = withCards
+	// Break the atomic state save path by replacing state.json with a directory.
+	statePath := livecompact.StatePath(dataDir, "session-1")
+	if err := os.Remove(statePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(statePath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.archiveLiveCompactAfterCompaction()
+	for _, msg := range s.agentCtx.Messages {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok && livecompact.IsCard(livecompact.TextOf(tr.Content)) &&
+			livecompact.IsArchivedCard(livecompact.TextOf(tr.Content)) {
+			t.Fatalf("messages changed despite failed archive save: %s", tr.ToolCallID)
+		}
+	}
+	s.liveCompact.mu.Lock()
+	defer s.liveCompact.mu.Unlock()
+	for _, rec := range s.liveCompact.state.Cuts {
+		if rec.CardTier == livecompact.CardTierArchived {
+			t.Fatalf("in-memory state changed despite failed archive save: %+v", rec)
+		}
+	}
+}
+
+func TestLiveCompactManualCompactionPersistsWithArchivedCards(t *testing.T) {
+	dataDir := t.TempDir()
+	rows := lcRows(5)
+	host := &checkpointHost{fakeHost: &fakeHost{sessionMessages: rows}}
+	emitter := &captureEmitter{ch: make(chan protocol.EventEnvelope, 64)}
+	params := historyTestParams("", "")
+	params.SessionID = "session-archived-compact"
+	params.ScratchDir = dataDir
+	params.LiveCompact = &protocol.LiveCompactParams{Enabled: lcBool(true), StartTokens: lcInt(1000)}
+	session, err := NewSession(context.Background(), host, emitter, log.New(io.Discard, "", 0),
+		params, textStream{}.Stream,
+		provider.Model{Provider: "desktop", ID: "test-model", ContextWindow: 200000})
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	update := session.prepareNextTurn(context.Background(), session.agentCtx)
+	if update == nil {
+		t.Fatal("expected cuts")
+	}
+	session.agentCtx.Messages = *update.Messages
+	if got := lcCardCount(session.agentCtx.Messages); got != 3 {
+		t.Fatalf("expected 3 cards, got %d", got)
+	}
+	session.archiveLiveCompactAfterCompaction()
+	state, err := livecompact.Load(dataDir, "session-archived-compact")
+	if err != nil || len(state.Cuts) != 3 {
+		t.Fatalf("archived state = %+v, err = %v", state, err)
+	}
+	for _, rec := range state.Cuts {
+		if rec.CardTier != livecompact.CardTierArchived {
+			t.Fatalf("card %s not archived: %+v", rec.ToolCallID, rec)
+		}
+	}
+	if err := session.Compact(context.Background()); err != nil {
+		t.Fatalf("Compact with archived cards failed: %v", err)
+	}
+	call := host.lastCompaction(t)
+	if call.Compaction.ThroughMessageID == "" || call.Compaction.Summary == "" {
+		t.Fatalf("checkpoint = %#v", call.Compaction)
+	}
+	pruned, err := livecompact.Load(dataDir, "session-archived-compact")
+	if err != nil || len(pruned.Cuts) != 0 {
+		t.Fatalf("compaction must prune archived cuts: %v %+v", err, pruned)
+	}
+}
+
 func TestLiveCompactSaveFailureIsFailClosed(t *testing.T) {
 	dataDir := t.TempDir()
 	// Make state.json a directory so the atomic rename fails.
@@ -691,8 +1002,8 @@ func TestLiveCompactOverflowCompactionPersistsWithCardsAndPrunes(t *testing.T) {
 		t.Fatal("expected cuts")
 	}
 	session.agentCtx.Messages = *update.Messages
-	if got := lcCardCount(session.agentCtx.Messages); got != 3 {
-		t.Fatalf("expected 3 cards, got %d", got)
+	if got := lcCardCount(session.agentCtx.Messages); got != 5 {
+		t.Fatalf("expected 5 emergency cards, got %d", got)
 	}
 	// Simulate the next user prompt so FindCutPoint has a cut point at the tail.
 	session.agentCtx.Messages = append(session.agentCtx.Messages, agentcore.UserMessage{

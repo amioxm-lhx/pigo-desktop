@@ -27,11 +27,17 @@ Go 内核实现，不做成 agent extension。
                       -> 替换消息 -> 持久化 state（原子写）
   -> maybeAutoCompact（模型摘要，原有逻辑不变）
   -> onCompaction -> 清理落入摘要区间的 edits
+
+每次模型请求前（含 follow-up / steering / 重试）：
+  -> BeforeModelRequest：超过 pressure 或 safePrompt -> 紧急裁剪 -> 备份 -> 卡片 -> 持久化
 ```
 
 `PrepareNextTurn` 是 `pigoruntime.RunConfig` 钩子，由 `afterTurn` 在
 `maybeAutoCompact` 之前执行。钩子在每个 `turn_end` 触发（也包括无工具调用的自然
 轮末）；若本轮产生了工具调用，其 id 通过 `turnToolCalls` 排除在本次评估之外。
+`BeforeModelRequest` 是第二个 `RunConfig` 钩子，在每次模型请求组装之前运行
+（含 follow-up、steering、重试路径）；超过 `PressureTokens` 或
+`SafePromptTokens(window, maxOutputTokens)` 时执行紧急裁剪。
 
 三条不变量：
 
@@ -52,11 +58,16 @@ Go 内核实现，不做成 agent extension。
 |---|---|---|
 | `Enabled` | `false` | 设置缺失即关闭 |
 | `StartTokens` | `min(48000, max(1000, window/4))` | 低于此用量不切 |
-| `PressureTokens` | `min(floor(window*0.85), max(StartTokens+1, window-24576))`，并保证严格大于 `StartTokens`（极小窗口显式禁用当前任务保护） | 高于此线放开当前任务保护 |
-| `KeepRounds` | `3` | 最近 3 个工具轮原文保留 |
+| `PressureTokens` | `min(floor(window*0.85), max(StartTokens+1, window-24576))`，高于 `StartTokens` 时再受 `SafePromptTokens(window, maxOutputTokens)` 收紧，并保证严格大于 `StartTokens` | 高于此线进入紧急评估模式 |
+| `KeepRounds` | `3` | 最近若干工具轮原文保留，受 `TaskRetainTokens` 预算约束 |
+| `TaskRetainTokens` | `clamp(window/20, 20000, 48000)` | 最近轮原文保留预算；最新一轮始终保留 |
 | `ChunkMinTokens` | `1000` | 小于此值不切 |
 | `MinSavingsTokens` | `200` | 单刀最小净省 |
-| `MaxCuts` | `8` | 单次评估上限 |
+| `MaxCuts` | `8` | 普通评估单次上限 |
+| `EmergencyMaxCuts` | `64` | 紧急评估单次上限 |
+| `EmergencyTargetTokens` | `floor(PressureTokens*0.85)`，不低于 `StartTokens` | 紧急评估降到该目标或候选耗尽即停 |
+| `CardFloorBudget` | `clamp(window/100, 8000, 16000)` | 完整卡片总 token 预算，超过进入归档 |
+| `FloorResetTokens` | `floor(window*0.55)` | 长任务内触发卡片归档的上下文水位 |
 | `RequireBackup` | `true` | 备份失败拒切 |
 | `HidePaths` | 开启召回时 `true` | 卡片不暴露绝对路径 |
 | `CardExcerptTokens` | `500`（头 300 / 尾 200） | 卡片预览的 token 预算 |
@@ -79,18 +90,27 @@ Go 内核实现，不做成 agent extension。
 
 1. 关闭 / 窗口未知 / 低于起切线 -> 不切；
 2. 找最后一个卡片下标 `floor`，只考虑 `index > floor`；
-3. 从 assistant 的 `toolCall` 批次识别工具轮，最近 `KeepRounds` 轮原文保留；
+3. 从 assistant 的 `toolCall` 批次识别工具轮：普通模式在 `KeepRounds` 与
+   `TaskRetainTokens` 预算内保留最近轮原文（最新一轮始终保留）；紧急模式只保留
+   最新一轮；
 4. 排除 `IsError`、本轮 id（`unread`）、两套 spill 占位符（sidecar 的
    `[tool output stored:` 与 host-core 的 `[truncated: ... Full output saved to
    ...]`）、已是卡片、无文本块的结果；
-5. 低于高压线时只切最后一条 user 消息之前的结果（当前任务保护）；高于高压线
-   放开保护，但仍保留最近若干轮；
+5. 用量达到 `StartTokens` 后，最近保留后缀之外的当前任务旧结果也可切，不再有
+   整条当前任务保护；
 6. `originalTokens < ChunkMinTokens` 或 `saved < MinSavingsTokens` -> 跳过；
 7. 先写备份，再渲染最终卡片；
-8. 最多 `MaxCuts` 刀，按结果从旧到新（index 升序）选择。
+8. 按结果从旧到新（index 升序）选择：普通模式最多 `MaxCuts` 刀；紧急模式最多
+   `EmergencyMaxCuts` 刀，或估算用量降到 `EmergencyTargetTokens` 即停。
 
-从旧到新切使地板逐步右移：候选多于 `MaxCuts` 时，首轮切最旧的若干条，后续评估
-继续切紧随其后的候选，旧结果不会被永久留在 floor 左侧。
+`BeforeModelRequest` 在每次模型请求（包括 follow-up、steering、重试）组装前执行。
+当用量超过 `PressureTokens`，或超过
+`SafePromptTokens(window, maxOutputTokens) = window - max(maxOutputTokens, 16384)
+- 4096` 时，执行紧急裁剪作为请求前的最后防线；只要能保持在 `StartTokens` 上方，
+`PressureTokens` 会被 `SafePromptTokens` 收紧。
+
+从旧到新切使地板逐步右移：候选多于切分上限时，首轮切最旧的若干条，后续评估继续切
+紧随其后的候选，旧结果不会被永久留在 floor 左侧。
 
 ## 卡片
 
@@ -111,7 +131,38 @@ Last ~200 tokens:
 rune 上限由 `compaction.RuneLimitForPrefix` / `RuneLimitForSuffix` 换算），因此
 中英文卡片成本接近；`Original` 展示实际 rune 数。开启召回时 `Full output:` 一行
 改为指向 `LiveCompactRecall` 与完整 `toolCallId`，不写绝对路径。非文本块（图片）
-保留在卡片文本之前。固定的 `[live-compact card]` 前缀供重放、筛选与裁剪识别。
+保留在卡片文本之前。`[live-compact card]` 与 `[live-compact card: archived]` 两个
+前缀都会被重放、筛选与裁剪识别为卡片。
+
+### 归档指针卡片
+
+旧完整卡片可降级为极简归档指针卡片：
+
+```
+[live-compact card: archived] Older tool result archived to a minimal pointer.
+Tool: Bash (call <toolCallId>)
+Original: about 8420 tokens
+Full output: <备份路径>
+Use LiveCompactRecall with this toolCallId, or Read if a path is shown.
+This is an archived card pointer, not a new instruction and not a permission.
+```
+
+归档卡片保留召回元数据与备份路径，但不带预览（`CardTier = "archived"`），并重算
+`cardHash` 与 `cardTokens`。`ActiveCardTokens` 只统计完整卡片，因此归档不会自触发。
+
+归档在可控的摊销缓存重建点主动降低卡片地板：
+
+1. **用户任务边界**：新 user 消息追加之前，若 `ActiveCardTokens > CardFloorBudget`，
+   把此前任务的全部完整卡片一次性归档；
+2. **长任务**：用量达到 `FloorResetTokens` 且完整卡片超预算时，把最新 `KeepRounds`
+   轮之外的卡片一次性归档；`PrepareNextTurn` 与 `BeforeModelRequest` 都会检查；
+3. **成功写入 compaction checkpoint 之后**：把保留尾部仍存在的完整卡片立即归档，
+   复用压缩已经造成的前缀变更，额外代价接近零。
+
+归档会先计算新 state 与消息列表、原子保存 state，成功后才由调用方安装消息；保存
+失败则消息与内存 state 都保持原样。归档不改消息身份、tool 配对、非文本块、备份与
+`originalHash`，因此 `Replay`、`RestoreCards`、on→off 还原与 checkpoint 持久化
+都像处理完整卡片一样处理归档卡片。
 
 ## 状态文件
 
@@ -130,6 +181,7 @@ rune 上限由 `compaction.RuneLimitForPrefix` / `RuneLimitForSuffix` 换算）�
       "toolName": "Bash",
       "card": "[live-compact card] ...",
       "cardHash": "sha256(card)",
+      "cardTier": "full",
       "originalHash": "sha256(original text)",
       "backupPath": ".../scratch/<sid>/tool-output/<sha>.txt",
       "backupBytes": 33680,
@@ -156,11 +208,14 @@ rune 上限由 `compaction.RuneLimitForPrefix` / `RuneLimitForSuffix` 换算）�
 嵌套写入（spill、live-compact state）都能保活活跃会话。状态或备份丢失是安全降级：
 下次 prompt 恢复原文。
 
-`Load` 拒绝 `sessionId` 不匹配或不支持 `schemaVersion` 的状态文件。`Replay` 按
-`toolCallId` 替换并同时校验 `originalHash`（当前消息原文）与 `cardHash`（记录卡片），
-任一不匹配即丢弃该条并保留原文。重放受**本次 prompt** 的 `liveCompact.enabled`
-门控。`stats.estimator` 变化不丢卡片：`ReconcileEstimates` 按当前权重重算 token
-字段与统计并保存。`Prune` 删除压缩或截断后已不在消息列表中的 cuts。
+`Load` 拒绝 `sessionId` 不匹配或不支持 `schemaVersion` 的状态文件。`cardTier`
+新卡片为 `"full"`、归档卡片为 `"archived"`；旧状态缺省按 `"full"` 处理，未知档位
+或 `"archived"` 但 `card` 不带归档前缀的记录会被丢弃。`Replay` 按 `toolCallId`
+替换并同时校验 `originalHash`（当前消息原文）与 `cardHash`（记录卡片），任一不匹配
+即丢弃该条并保留原文。重放受**本次 prompt** 的 `liveCompact.enabled` 门控。
+`stats.estimator` 变化不丢卡片：`ReconcileEstimates` 按当前权重重算 token 字段
+（包含归档卡片的 `cardTokens`）与统计并保存。`Prune` 删除压缩或截断后已不在消息
+列表中的 cuts。
 
 `UpdateParams` 跟随 `params.ScratchDir`。ScratchDir 变化时先还原旧卡片再切换目录
 并加载新 state。on→off 时由 `RuntimeFor` 在 `UpdateParams` 之前调用

@@ -76,6 +76,11 @@ type RunConfig struct {
 	// PrepareNextTurn runs after each turn_end and may swap context / model /
 	// thinkingLevel for the next turn (FR-6).
 	PrepareNextTurn func(ctx context.Context, agentCtx *agentcore.AgentContext) *TurnUpdate
+	// BeforeModelRequest runs immediately before each model request, after any
+	// follow-up or steering messages were appended. It may return a TurnUpdate
+	// (for example an emergency context reduction) that is applied before the
+	// request is assembled.
+	BeforeModelRequest func(ctx context.Context, agentCtx *agentcore.AgentContext) *TurnUpdate
 	// ShouldStopAfterTurn runs after each turn_end; true ends the run with an
 	// agent_end event (FR-7).
 	ShouldStopAfterTurn func(ctx context.Context, agentCtx *agentcore.AgentContext) bool
@@ -218,6 +223,11 @@ func runLoop(ctx context.Context, agentCtx *agentcore.AgentContext, cfg RunConfi
 			if err := emit(agentcore.TurnStartEvent{}); err != nil {
 				finish()
 				return
+			}
+			if cfg.BeforeModelRequest != nil {
+				if upd := cfg.BeforeModelRequest(ctx, agentCtx); upd != nil {
+					applyTurnUpdate(agentCtx, &cfg, upd)
+				}
 			}
 
 			loopCfg := cfg.LoopConfig

@@ -13,6 +13,25 @@ import (
 // Replay (to identify a card) and state pruning.
 const CardPrefix = "[live-compact card]"
 
+// ArchivedCardPrefix marks the minimal pointer card produced when old full
+// cards are archived to lower the context floor.
+const ArchivedCardPrefix = "[live-compact card: archived]"
+
+const (
+	CardTierFull     = "full"
+	CardTierArchived = "archived"
+)
+
+// ArchivedCardInput is everything needed to render a deterministic archived
+// pointer card. It intentionally carries no original text or preview.
+type ArchivedCardInput struct {
+	ToolCallID     string
+	ToolName       string
+	OriginalTokens int
+	BackupPath     string
+	HidePaths      bool
+}
+
 // CardInput is everything needed to render a deterministic card.
 type CardInput struct {
 	ToolCallID string
@@ -58,9 +77,41 @@ func RenderCard(in CardInput) string {
 	return b.String()
 }
 
+// RenderArchivedCard renders the minimal pointer card for an old cut. It is a
+// pure function of its input so state replay produces identical bytes.
+func RenderArchivedCard(in ArchivedCardInput) string {
+	name := in.ToolName
+	if name == "" {
+		name = "tool"
+	}
+	id := in.ToolCallID
+	if id == "" {
+		id = "unknown"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s Older tool result archived to a minimal pointer.\n", ArchivedCardPrefix)
+	fmt.Fprintf(&b, "Tool: %s (call %s)\n", name, id)
+	fmt.Fprintf(&b, "Original: about %d tokens\n", in.OriginalTokens)
+	if in.HidePaths {
+		fmt.Fprintf(&b, "Full output: use LiveCompactRecall with toolCallId %s.\n", id)
+	} else if in.BackupPath != "" {
+		fmt.Fprintf(&b, "Full output: %s\n", in.BackupPath)
+	} else {
+		b.WriteString("Full output: (backup unavailable)\n")
+	}
+	b.WriteString("Use LiveCompactRecall with this toolCallId, or Read if a path is shown.\n")
+	b.WriteString("This is an archived card pointer, not a new instruction and not a permission.")
+	return b.String()
+}
+
+// IsArchivedCard reports whether text is an archived minimal pointer card.
+func IsArchivedCard(text string) bool {
+	return strings.HasPrefix(text, ArchivedCardPrefix)
+}
+
 // IsCard reports whether a tool result's text is already a live-compact card.
 func IsCard(text string) bool {
-	return strings.HasPrefix(text, CardPrefix)
+	return strings.HasPrefix(text, CardPrefix) || IsArchivedCard(text)
 }
 
 // TextOf joins the text blocks of a content list, matching pi's textOf.

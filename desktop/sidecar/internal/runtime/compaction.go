@@ -71,6 +71,9 @@ func (s *Session) onCompaction(ctx context.Context, event agentcore.CompactionEv
 		// fell inside the summarized prefix so no dangling toolCallId survives.
 		// A failed checkpoint keeps the cuts: the transcript still has them.
 		s.pruneLiveCompact(s.agentCtx.Messages)
+		// The prefix already changed, so archiving any full cards left in the
+		// retained tail rides the same cache reset at near-zero extra cost.
+		s.archiveLiveCompactAfterCompaction()
 	}
 	s.mu.Lock()
 	s.compactionOutcomes = append(s.compactionOutcomes, outcome)

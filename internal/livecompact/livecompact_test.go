@@ -3,6 +3,7 @@ package livecompact
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -174,10 +175,11 @@ func TestSelectExclusions(t *testing.T) {
 	}
 }
 
-func TestSelectGuardsCurrentTaskUntilPressure(t *testing.T) {
+func TestSelectShedsOldCurrentTaskRoundsAfterRetention(t *testing.T) {
 	// One old round before the last user message, then several rounds inside
-	// the current task. With KeepRounds=3 the eligible set is old1 + c1 + c2;
-	// below the pressure line only old1 is cut, above it all three are.
+	// the current task. Normal mode keeps the recent KeepRounds suffix (c3-c5),
+	// so old1, c1 and c2 are eligible even below the pressure line. Emergency
+	// mode protects only the newest round (c5), so c3 and c4 become eligible.
 	msgs := agentcore.MessageList{userMessage("start")}
 	msgs = append(msgs, assistantWithCalls("old1"), toolResult("old1", "Bash", longText("old1"), false))
 	msgs = append(msgs, userMessage("current task"))
@@ -187,17 +189,106 @@ func TestSelectGuardsCurrentTaskUntilPressure(t *testing.T) {
 	opts := DefaultOptions(testWindow)
 	opts.Enabled = true
 	cuts, _ := Select(msgs, opts, hotUsage(), nil, storeOK)
-	if got := idsOf(cuts); len(got) != 1 || got[0] != "old1" {
-		t.Fatalf("expected only old1 below pressure, got %v", got)
+	wantNormal := []string{"old1", "c1", "c2"}
+	got := idsOf(cuts)
+	if len(got) != len(wantNormal) {
+		t.Fatalf("expected %v below pressure, got %v", wantNormal, got)
+	}
+	for i := range wantNormal {
+		if got[i] != wantNormal[i] {
+			t.Fatalf("expected %v below pressure, got %v", wantNormal, got)
+		}
 	}
 	cuts, _ = Select(msgs, opts, pressureUsage(), nil, storeOK)
-	if got := idsOf(cuts); len(got) != 3 || got[0] != "old1" || got[2] != "c2" {
-		t.Fatalf("expected old1,c1,c2 above pressure, got %v", got)
+	wantEmergency := []string{"old1", "c1", "c2", "c3", "c4"}
+	got = idsOf(cuts)
+	if len(got) != len(wantEmergency) {
+		t.Fatalf("expected %v above pressure, got %v", wantEmergency, got)
+	}
+	for i := range wantEmergency {
+		if got[i] != wantEmergency[i] {
+			t.Fatalf("expected %v above pressure, got %v", wantEmergency, got)
+		}
 	}
 	for _, c := range cuts {
-		if c.ToolCallID == "c3" || c.ToolCallID == "c4" || c.ToolCallID == "c5" {
-			t.Fatal("most recent rounds must still be retained under pressure")
+		if c.ToolCallID == "c5" {
+			t.Fatal("the newest round must still be retained under pressure")
 		}
+	}
+}
+
+func TestSelectForcedEmergencyProtectsOnlyNewestRound(t *testing.T) {
+	msgs := agentcore.MessageList{userMessage("start")}
+	msgs = append(msgs, assistantWithCalls("old1"), toolResult("old1", "Bash", longText("old1"), false))
+	msgs = append(msgs, userMessage("current task"))
+	for _, id := range []string{"c1", "c2", "c3", "c4", "c5"} {
+		msgs = append(msgs, assistantWithCalls(id), toolResult(id, "Bash", longText(id), false))
+	}
+	opts := DefaultOptions(testWindow)
+	opts.Enabled = true
+	cuts, reason := SelectEmergency(msgs, opts, hotUsage(), nil, storeOK)
+	want := []string{"old1", "c1", "c2", "c3", "c4"}
+	got := idsOf(cuts)
+	if reason != "evaluated" || len(got) != len(want) {
+		t.Fatalf("SelectEmergency: reason=%s cuts=%v, want %v", reason, got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("SelectEmergency cuts = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestSelectTaskRetainTokensCapsRecentRounds(t *testing.T) {
+	msgs, _ := fixture(5)
+	roundToks := 0
+	for _, msg := range msgs {
+		if _, ok := msg.(agentcore.ToolResultMessage); ok {
+			roundToks = compaction.EstimateContextTokens(agentcore.MessageList{msg}).Tokens
+			break
+		}
+	}
+	if roundToks <= 0 {
+		t.Fatal("expected positive round token estimate")
+	}
+	opts := DefaultOptions(testWindow)
+	opts.Enabled = true
+	// Enough budget for three rounds keeps the normal KeepRounds suffix.
+	opts.TaskRetainTokens = roundToks*3 + 100
+	cuts, _ := Select(msgs, opts, hotUsage(), nil, storeOK)
+	if got := idsOf(cuts); len(got) != 3 || got[0] != "call-a" || got[2] != "call-c" {
+		t.Fatalf("with three-round budget expected call-a..call-c, got %v", got)
+	}
+	// A tiny budget still keeps the newest round verbatim but drops older
+	// retention, so all five older rounds become eligible.
+	opts.TaskRetainTokens = roundToks + 100
+	cuts, _ = Select(msgs, opts, hotUsage(), nil, storeOK)
+	if got := idsOf(cuts); len(got) != 5 || got[0] != "call-a" || got[4] != "call-e" {
+		t.Fatalf("with one-round budget expected call-a..call-e, got %v", got)
+	}
+}
+
+func TestSelectEmergencyCutsPastMaxCutsTowardTarget(t *testing.T) {
+	msgs := agentcore.MessageList{userMessage("start")}
+	for i := 0; i < 40; i++ {
+		id := fmt.Sprintf("call-%02d", i)
+		msgs = append(msgs, assistantWithCalls(id), toolResult(id, "Bash", longText(id), false))
+	}
+	opts := DefaultOptions(testWindow)
+	opts.Enabled = true
+	cuts, reason := Select(msgs, opts, pressureUsage(), nil, storeOK)
+	if reason != "evaluated" {
+		t.Fatalf("expected emergency cuts, got %s", reason)
+	}
+	if len(cuts) <= opts.MaxCuts {
+		t.Fatalf("emergency should cut past MaxCuts=%d, got %d", opts.MaxCuts, len(cuts))
+	}
+	saved := 0
+	for _, c := range cuts {
+		saved += c.OriginalTokens - c.CardTokens
+	}
+	if remaining := pressureUsage().Tokens - saved; remaining > opts.EmergencyTargetTokens {
+		t.Fatalf("emergency stopped at %d tokens, want <= target %d", remaining, opts.EmergencyTargetTokens)
 	}
 }
 
@@ -226,7 +317,7 @@ func TestSelectOldestEventuallyCutAcrossEvaluations(t *testing.T) {
 	want := []string{"call-a", "call-b", "call-c", "call-d", "call-e", "call-f"}
 	got := make([]string, 0, len(want))
 	for round := 0; round < 5; round++ {
-		cuts, _ := Select(msgs, opts, pressureUsage(), nil, storeOK)
+		cuts, _ := Select(msgs, opts, hotUsage(), nil, storeOK)
 		if len(cuts) == 0 {
 			break
 		}
@@ -402,6 +493,12 @@ func TestDefaultOptions(t *testing.T) {
 	if opts.Enabled || !opts.RequireBackup || opts.KeepRounds != 3 || opts.MaxCuts != 8 {
 		t.Fatalf("unexpected defaults: %+v", opts)
 	}
+	if opts.TaskRetainTokens != TaskRetainMinTokens {
+		t.Fatalf("TaskRetainTokens = %d, want %d", opts.TaskRetainTokens, TaskRetainMinTokens)
+	}
+	if opts.EmergencyMaxCuts != DefaultEmergencyMaxCuts || opts.EmergencyTargetTokens != 144500 {
+		t.Fatalf("emergency defaults: maxCuts=%d target=%d", opts.EmergencyMaxCuts, opts.EmergencyTargetTokens)
+	}
 	for _, window := range []int{4096, 8192, 32768, 65536, 131072} {
 		got := DefaultOptions(window)
 		eightyFive := window * 85 / 100
@@ -411,6 +508,230 @@ func TestDefaultOptions(t *testing.T) {
 	}
 	if got := DefaultOptions(8000); got.StartTokens != 2000 || got.PressureTokens != 2001 {
 		t.Fatalf("window 8000: start=%d pressure=%d", got.StartTokens, got.PressureTokens)
+	}
+	if got := DefaultOptionsWithOutput(200000, 32000); got.PressureTokens != 163904 {
+		t.Fatalf("with 32k output reserve pressure = %d, want 163904", got.PressureTokens)
+	}
+	if got := SafePromptTokens(550000, 0); got != 550000-DefaultOutputReserveTokens-DefaultSafetyMarginTokens {
+		t.Fatalf("SafePromptTokens = %d", got)
+	}
+	if got := taskRetainTokens(550000); got != 27500 {
+		t.Fatalf("taskRetainTokens(550000) = %d, want 27500", got)
+	}
+	if opts.CardFloorBudget != CardFloorMinTokens || opts.FloorResetTokens != 110000 {
+		t.Fatalf("archive defaults: floorBudget=%d floorReset=%d", opts.CardFloorBudget, opts.FloorResetTokens)
+	}
+	if got := cardFloorBudget(550000); got != 8000 {
+		t.Fatalf("cardFloorBudget(550000) = %d, want 8000", got)
+	}
+	if got := cardFloorBudget(2000000); got != CardFloorMaxTokens {
+		t.Fatalf("cardFloorBudget(2000000) = %d, want %d", got, CardFloorMaxTokens)
+	}
+}
+
+func TestArchivedCardIsMinimalDeterministicAndRecognized(t *testing.T) {
+	in := ArchivedCardInput{
+		ToolCallID:     "call-a",
+		ToolName:       "Bash",
+		OriginalTokens: 8420,
+		BackupPath:     "/scratch/tool-output/abc.txt",
+	}
+	card := RenderArchivedCard(in)
+	if card != RenderArchivedCard(in) {
+		t.Fatal("archived card must be deterministic")
+	}
+	if !IsCard(card) || !IsArchivedCard(card) {
+		t.Fatalf("archived card not recognized: %q", card)
+	}
+	full := RenderCard(CardInput{ToolCallID: "call-a", ToolName: "Bash", Text: longText("a"), BackupPath: "/p"})
+	if IsArchivedCard(full) || !IsCard(full) {
+		t.Fatal("full card must not be classified as archived")
+	}
+	if tokens := compaction.EstimateTextTokens(card); tokens > 120 {
+		t.Fatalf("archived card costs %d tokens, want a minimal pointer", tokens)
+	}
+	if !strings.Contains(card, "call-a") || !strings.Contains(card, "8420") ||
+		!strings.Contains(card, "/scratch/tool-output/abc.txt") {
+		t.Fatalf("archived card lost recall metadata: %q", card)
+	}
+	hidden := RenderArchivedCard(ArchivedCardInput{
+		ToolCallID: "call-a", ToolName: "Bash", OriginalTokens: 8420,
+		BackupPath: "/scratch/tool-output/abc.txt", HidePaths: true,
+	})
+	if strings.Contains(hidden, "/scratch/") || !strings.Contains(hidden, "LiveCompactRecall") {
+		t.Fatalf("hidden archived card leaked path or lost recall hint: %q", hidden)
+	}
+}
+
+func TestArchiveCardsDegradesFullCardsAndKeepsStateConsistent(t *testing.T) {
+	image := agentcore.NewImageContent("AAAA", "image/png")
+	msgs, _ := fixture(5)
+	for i, msg := range msgs {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok && tr.ToolCallID == "call-a" {
+			tr.Content = agentcore.ContentList{
+				image, agentcore.NewTextContent(longText("call-a")),
+			}
+			msgs[i] = tr
+			break
+		}
+	}
+	opts := DefaultOptions(testWindow)
+	opts.Enabled = true
+	cuts, _ := Select(msgs, opts, hotUsage(), nil, storeOK)
+	if len(cuts) == 0 {
+		t.Fatal("expected cuts")
+	}
+	state, _ := Load(t.TempDir(), "session-1")
+	state.AddCuts(cuts, 1, "2026-12-23T00:00:00Z")
+	withCards := Apply(msgs, cuts)
+	beforeState := state
+	beforeSaved := state.Stats.SavedTokens
+
+	archived, next, count := ArchiveCards(withCards, state, opts, 0)
+	if count != len(cuts) {
+		t.Fatalf("archived %d records, want %d", count, len(cuts))
+	}
+	if countCards(archived) != len(cuts) {
+		t.Fatalf("cards after archive = %d, want %d", countCards(archived), len(cuts))
+	}
+	for _, msg := range archived {
+		tr, ok := msg.(agentcore.ToolResultMessage)
+		if !ok || !IsCard(TextOf(tr.Content)) {
+			continue
+		}
+		if !IsArchivedCard(TextOf(tr.Content)) {
+			t.Fatalf("card %s was not archived", tr.ToolCallID)
+		}
+		if tr.ToolCallID == "call-a" && len(tr.Content) != 2 {
+			t.Fatalf("image block lost during archive: %d blocks", len(tr.Content))
+		}
+	}
+	if state.Cuts[0].CardTier == CardTierArchived || state.Stats.SavedTokens != beforeSaved {
+		t.Fatal("ArchiveCards mutated its input state")
+	}
+	if ActiveCardTokens(next) != 0 {
+		t.Fatalf("active full-card tokens after archive = %d, want 0", ActiveCardTokens(next))
+	}
+	if next.Stats.SavedTokens <= beforeSaved {
+		t.Fatalf("archived stats saved tokens = %d, want > %d", next.Stats.SavedTokens, beforeSaved)
+	}
+	for _, rec := range next.Cuts {
+		if rec.CardTier != CardTierArchived || !IsArchivedCard(rec.Card) ||
+			rec.CardHash != CardHash(rec.Card) {
+			t.Fatalf("archived record is inconsistent: %+v", rec)
+		}
+	}
+	// Replay and restore must handle archived cards byte-for-byte.
+	scratchDir := t.TempDir()
+	if err := Save(scratchDir, "session-1", next); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(scratchDir, "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed := Replay(msgs, loaded)
+	if countCards(replayed) != len(cuts) {
+		t.Fatalf("replayed cards = %d, want %d", countCards(replayed), len(cuts))
+	}
+	for i, msg := range replayed {
+		tr, ok := msg.(agentcore.ToolResultMessage)
+		if ok && IsCard(TextOf(tr.Content)) {
+			want := TextOf(archived[i].(agentcore.ToolResultMessage).Content)
+			if TextOf(tr.Content) != want {
+				t.Fatalf("replay card mismatch for %s", tr.ToolCallID)
+			}
+		}
+	}
+	originals := make(map[string]string)
+	for _, msg := range msgs {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok {
+			originals[tr.ToolCallID] = TextOf(tr.Content)
+		}
+	}
+	restored := RestoreCards(replayed, originals)
+	if countCards(restored) != 0 {
+		t.Fatalf("restored cards = %d, want 0", countCards(restored))
+	}
+	foundRestored := false
+	for _, msg := range restored {
+		if tr, ok := msg.(agentcore.ToolResultMessage); ok && tr.ToolCallID == "call-a" {
+			if TextOf(tr.Content) != longText("call-a") {
+				t.Fatal("restore did not recover the original text")
+			}
+			foundRestored = true
+		}
+	}
+	if !foundRestored {
+		t.Fatal("call-a not found after restore")
+	}
+	if beforeState.Cuts[0].CardTier != state.Cuts[0].CardTier {
+		t.Fatal("beforeState aliases state cuts")
+	}
+}
+
+func TestArchiveCardsHonorsKeepRecentRounds(t *testing.T) {
+	text := longText("call-x")
+	card := RenderCard(CardInput{ToolCallID: "call-x", ToolName: "Bash", Text: text, BackupPath: "/p"})
+	msgs := agentcore.MessageList{
+		userMessage("start"),
+		assistantWithCalls("call-x"),
+		toolResult("call-x", "Bash", card, false),
+	}
+	opts := DefaultOptions(testWindow)
+	opts.Enabled = true
+	state, _ := Load(t.TempDir(), "session-1")
+	state.AddCuts([]Cut{{
+		ToolCallID: "call-x", ToolName: "Bash", Card: card,
+		OriginalHash: TextHash(text), BackupPath: "/p", OriginalTokens: compaction.EstimateTextTokens(text),
+	}}, 1, "2026-12-23T00:00:00Z")
+	if _, _, count := ArchiveCards(msgs, state, opts, 1); count != 0 {
+		t.Fatalf("newest round must be protected, archived %d", count)
+	}
+	updated, next, count := ArchiveCards(msgs, state, opts, 0)
+	if count != 1 || !IsArchivedCard(TextOf(updated[2].(agentcore.ToolResultMessage).Content)) {
+		t.Fatalf("archived count = %d", count)
+	}
+	if next.Cuts[0].CardTier != CardTierArchived {
+		t.Fatalf("tier = %q", next.Cuts[0].CardTier)
+	}
+}
+
+func TestReplayRejectsInvalidArchivedRecords(t *testing.T) {
+	msgs, _ := fixture(3)
+	opts := DefaultOptions(testWindow)
+	opts.Enabled = true
+	cuts, _ := Select(msgs, opts, hotUsage(), nil, storeOK)
+	state, _ := Load(t.TempDir(), "session-1")
+	state.AddCuts(cuts, 1, "2026-12-23T00:00:00Z")
+	withCards := Apply(msgs, cuts)
+	_, archived, _ := ArchiveCards(withCards, state, opts, 0)
+
+	invalidTier := archived
+	invalidTier.Cuts = append([]CutRecord(nil), archived.Cuts...)
+	invalidTier.Cuts[0].CardTier = "bogus"
+	if got := countCards(Replay(msgs, invalidTier)); got != len(archived.Cuts)-1 {
+		t.Fatalf("bogus tier should be rejected, got %d cards", got)
+	}
+	mismatched := archived
+	mismatched.Cuts = append([]CutRecord(nil), archived.Cuts...)
+	full := RenderCard(CardInput{ToolCallID: mismatched.Cuts[0].ToolCallID, ToolName: "Bash", Text: "x"})
+	mismatched.Cuts[0].Card = full
+	mismatched.Cuts[0].CardHash = CardHash(full)
+	if got := countCards(Replay(msgs, mismatched)); got != len(archived.Cuts)-1 {
+		t.Fatalf("archived tier with a full card should be rejected, got %d cards", got)
+	}
+
+	// Estimator reconciliation must refresh cardTokens for archived cards too.
+	aged := archived
+	aged.Cuts = append([]CutRecord(nil), archived.Cuts...)
+	aged.Stats.Estimator = "legacy-v0"
+	aged.Cuts[0].CardTokens = 0
+	if !ReconcileEstimates(msgs, &aged) {
+		t.Fatal("stale estimator should reconcile")
+	}
+	if aged.Cuts[0].CardTokens <= 0 || aged.Cuts[0].CardTier != CardTierArchived {
+		t.Fatalf("archived record not reconciled: %+v", aged.Cuts[0])
 	}
 }
 

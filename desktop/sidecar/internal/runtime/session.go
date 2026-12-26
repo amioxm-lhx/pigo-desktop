@@ -276,6 +276,7 @@ func NewSession(
 	// behavior instead of compacting on every turn.
 	session.runCfg.Compaction = compaction.SettingsForWindow(session.model.ContextWindow)
 	session.runCfg.PrepareNextTurn = session.prepareNextTurn
+	session.runCfg.BeforeModelRequest = session.beforeModelRequest
 	return session, nil
 }
 
@@ -345,6 +346,10 @@ func (s *Session) Prompt(turnID, userMessageID, content string) error {
 		})
 	}
 
+	// At a new user-task boundary all existing full cards belong to earlier
+	// tasks. Archive them in one batch when their floor exceeds the budget;
+	// this is a deliberate, amortized cache reset rather than a per-turn cost.
+	s.archiveLiveCompactOnPrompt()
 	s.agentCtx.Messages = append(s.agentCtx.Messages, agentcore.UserMessage{
 		RoleField: agentcore.RoleUser,
 		Content:   userContent(content, attachments),

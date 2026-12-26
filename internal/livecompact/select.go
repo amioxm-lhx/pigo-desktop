@@ -82,19 +82,92 @@ type candidate struct {
 	original int
 }
 
+func roundTokens(msgs agentcore.MessageList, r round) int {
+	if len(r.results) == 0 {
+		return 0
+	}
+	subset := make(agentcore.MessageList, 0, len(r.results))
+	for _, index := range r.results {
+		if index >= 0 && index < len(msgs) {
+			subset = append(subset, msgs[index])
+		}
+	}
+	return compaction.EstimateContextTokens(subset).Tokens
+}
+
+// retainedRounds decides how many of the newest finished rounds stay verbatim.
+// Normal mode honors KeepRounds only while the retained suffix fits
+// TaskRetainTokens (the newest round is always kept). Emergency mode keeps only
+// the newest round so the pass can reduce usage toward the target.
+func retainedRounds(msgs agentcore.MessageList, finished []round, opts Options, emergency bool) int {
+	keep := opts.KeepRounds
+	if keep < 0 {
+		keep = 0
+	}
+	if keep > len(finished) {
+		keep = len(finished)
+	}
+	if keep == 0 || len(finished) == 0 {
+		return 0
+	}
+	if emergency {
+		return 1
+	}
+	budget := opts.TaskRetainTokens
+	if budget <= 0 {
+		budget = TaskRetainMinTokens
+	}
+	retained := 0
+	used := 0
+	for i := len(finished) - 1; i >= 0 && retained < keep; i-- {
+		tokens := roundTokens(msgs, finished[i])
+		if retained > 0 && used+tokens > budget {
+			break
+		}
+		retained++
+		used += tokens
+	}
+	return retained
+}
+
 // Select picks the tool results to cut for one turn_end evaluation. store is
 // called only for cuts that already satisfy the size and saving rules, so a
 // rejected candidate never writes a backup.
 func Select(msgs agentcore.MessageList, opts Options, usage Usage, unread map[string]bool, store BackupStore) ([]Cut, string) {
+	return selectCuts(msgs, opts, usage, unread, store, false)
+}
+
+// SelectEmergency runs the same selection in emergency mode, even if usage has
+// not crossed PressureTokens yet. The pre-request check uses it when reserving
+// maxOutputTokens would overrun the window.
+func SelectEmergency(msgs agentcore.MessageList, opts Options, usage Usage, unread map[string]bool, store BackupStore) ([]Cut, string) {
+	return selectCuts(msgs, opts, usage, unread, store, true)
+}
+
+func selectCuts(msgs agentcore.MessageList, opts Options, usage Usage, unread map[string]bool, store BackupStore, forceEmergency bool) ([]Cut, string) {
 	if !opts.Enabled {
 		return nil, "disabled"
 	}
 	if usage.Window <= 0 || usage.Tokens < opts.StartTokens {
 		return nil, "below_start"
 	}
+	emergency := forceEmergency || (opts.PressureTokens > 0 && usage.Tokens >= opts.PressureTokens)
 	maxCuts := opts.MaxCuts
+	if emergency {
+		maxCuts = opts.EmergencyMaxCuts
+		if maxCuts <= 0 {
+			maxCuts = opts.MaxCuts * 4
+		}
+	}
 	if maxCuts <= 0 {
 		return nil, "no_candidates"
+	}
+	target := 0
+	if emergency {
+		target = opts.EmergencyTargetTokens
+		if target <= 0 {
+			target = emergencyTarget(opts.PressureTokens, opts.StartTokens)
+		}
 	}
 
 	// The latest existing card is the floor: only results to its right may be
@@ -106,39 +179,20 @@ func Select(msgs agentcore.MessageList, opts Options, usage Usage, unread map[st
 		}
 	}
 
-	// Identify tool rounds; the most recent KeepRounds rounds stay verbatim.
+	// Identify tool rounds; the retained suffix stays verbatim. Unlike the old
+	// whole-current-task guard, rounds older than that suffix are eligible even
+	// inside the current task once usage reaches StartTokens.
 	var finished []round
 	for _, r := range roundsOf(msgs) {
 		if len(r.results) > 0 {
 			finished = append(finished, r)
 		}
 	}
-	retain := opts.KeepRounds
-	if retain < 0 {
-		retain = 0
-	}
-	if retain > len(finished) {
-		retain = len(finished)
-	}
+	retain := retainedRounds(msgs, finished, opts, emergency)
 	eligibleRounds := finished[:len(finished)-retain]
-
-	// Current-task guard: below the pressure line only results before the last
-	// user message are eligible. Above it the guard is released, but the most
-	// recent rounds are still retained.
-	guardAt := -1
-	if usage.Tokens < opts.PressureTokens {
-		for i, msg := range msgs {
-			if _, ok := msg.(agentcore.UserMessage); ok {
-				guardAt = i
-			}
-		}
-	}
 
 	var candidates []candidate
 	for _, r := range eligibleRounds {
-		if guardAt >= 0 && r.end >= guardAt {
-			continue
-		}
 		if r.end <= floor {
 			continue
 		}
@@ -172,9 +226,13 @@ func Select(msgs agentcore.MessageList, opts Options, usage Usage, unread map[st
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].index < candidates[j].index })
 
 	var cuts []Cut
+	saved := 0
 	backupFailed := false
 	for _, c := range candidates {
 		if len(cuts) >= maxCuts {
+			break
+		}
+		if emergency && target > 0 && usage.Tokens > target && usage.Tokens-saved <= target {
 			break
 		}
 		in := CardInput{
@@ -214,6 +272,7 @@ func Select(msgs agentcore.MessageList, opts Options, usage Usage, unread map[st
 			OriginalHash:   hashText(c.text),
 			BackupPath:     path,
 		})
+		saved += c.original - cardTokens
 	}
 	if len(cuts) == 0 {
 		if backupFailed {

@@ -22,6 +22,7 @@ type CutRecord struct {
 	ToolName       string `json:"toolName"`
 	Card           string `json:"card"`
 	CardHash       string `json:"cardHash"`
+	CardTier       string `json:"cardTier,omitempty"`
 	OriginalHash   string `json:"originalHash"`
 	BackupPath     string `json:"backupPath"`
 	BackupBytes    int64  `json:"backupBytes,omitempty"`
@@ -185,6 +186,7 @@ func (s *State) AddCuts(cuts []Cut, turnIndex int, now string) {
 			ToolName:       cut.ToolName,
 			Card:           cut.Card,
 			CardHash:       CardHash(cut.Card),
+			CardTier:       CardTierFull,
 			OriginalHash:   cut.OriginalHash,
 			BackupPath:     cut.BackupPath,
 			BackupBytes:    cut.BackupBytes,
@@ -237,6 +239,12 @@ func Replay(msgs agentcore.MessageList, state State) agentcore.MessageList {
 	records := make(map[string]CutRecord, len(state.Cuts))
 	for _, rec := range state.Cuts {
 		if rec.Card == "" || rec.CardHash != CardHash(rec.Card) || rec.OriginalHash == "" {
+			continue
+		}
+		if rec.CardTier != "" && rec.CardTier != CardTierFull && rec.CardTier != CardTierArchived {
+			continue
+		}
+		if rec.CardTier == CardTierArchived && !IsArchivedCard(rec.Card) {
 			continue
 		}
 		records[rec.ToolCallID] = rec
@@ -300,12 +308,12 @@ func ReconcileEstimates(msgs agentcore.MessageList, state *State) bool {
 	}
 	for i := range state.Cuts {
 		rec := &state.Cuts[i]
+		rec.CardTokens = compaction.EstimateTextTokens(rec.Card)
 		text, ok := originals[rec.ToolCallID]
 		if !ok || hashText(text) != rec.OriginalHash {
 			continue
 		}
 		rec.OriginalTokens = compaction.EstimateTextTokens(text)
-		rec.CardTokens = compaction.EstimateTextTokens(rec.Card)
 	}
 	state.Stats.Estimator = compaction.EstimatorVersion
 	state.RecountStats("")
